@@ -3,15 +3,23 @@
   "configurations": [
     {
       "name": "static",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8000"],
-      "port": 8000
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["static-server.cjs"],
+      "port": 8000,
+      "autoPort": true
     },
     {
       "name": "lumus-app",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "lumus-app", "run", "dev"],
-      "port": 3100
+      "port": 3100,
+      "autoPort": true
+    },
+    {
+      "name": "lumus-app-rive",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "lumus-app-rive", "run", "dev"],
+      "port": 3101
     }
   ]
 }

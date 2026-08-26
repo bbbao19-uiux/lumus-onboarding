@@ -9,6 +9,13 @@ export type ToolRun = {
   /** Rows rendered inside the expandable result panel. */
   rows: ReadonlyArray<{ label: Localized; value: Localized }>
   runMs: number
+  /**
+   * Demo scripting: this call fails the first time it runs in a session and
+   * succeeds on every retry. It exists so the mascot's failure reaction is
+   * reachable on demand without leaving a permanently broken action — the
+   * chat page tracks which of these have already spent their one failure.
+   */
+  failsFirstTime?: boolean
 }
 
 export type MeetingProposal = {
@@ -28,6 +35,69 @@ export type Intent = {
 }
 
 export const INTENTS: readonly Intent[] = [
+  // 'summarize-doc' and 'generate-image' are checked before 'brief' on
+  // purpose: 'brief' matches on the bare keyword "tóm tắt" ("summarize"),
+  // which is also a substring of "Tóm tắt tài liệu" ("summarize a
+  // document") — matchIntent takes the first keyword hit in array order, so
+  // the more specific intents need first refusal or the doc-summary chip
+  // would always resolve to the daily brief instead.
+  {
+    id: 'summarize-doc',
+    keywords: {
+      vi: ['tóm tắt tài liệu', 'tóm tắt file', 'tóm tắt doc', 'tài liệu'],
+      en: ['summarize the document', 'summarise the document', 'summarize this doc', 'document'],
+    },
+    tools: [],
+    reply: {
+      vi: `Mình đã đọc xong "Lumus v2 — Đề xuất trải nghiệm mascot" (Linh chia sẻ trong Drive sáng nay,
+12 trang).
+
+**Ý chính**
+- Mascot cần một trạng thái "đang chờ" rõ ràng hơn giữa lúc gọi công cụ và lúc trả lời.
+- Đề xuất bỏ khung nhập liệu cũ, thay bằng tương tác chạm/lắc trực tiếp lên mascot.
+- Nhắc lại nguyên tắc màu: xanh brand chỉ dùng cho hành động chính, còn lại giữ trung tính.
+
+**Còn để ngỏ**: chưa quyết được tốc độ và số lượng hiệu ứng lấp lánh khi mascot vui.
+
+Mình lưu bản tóm tắt này vào ghi chú của bạn luôn nhé?`,
+      en: `I finished reading "Lumus v2 — Mascot Experience Proposal" (Linh shared it in Drive this
+morning, 12 pages).
+
+**Key points**
+- The mascot needs a clearer "still working" state between a tool call and the reply landing.
+- Proposes dropping the old text composer in favor of tapping/shaking the mascot directly.
+- Reiterates the color rule: brand blue only for primary actions, everything else stays neutral.
+
+**Still open**: no decision yet on the speed or density of the happy-state sparkles.
+
+Want me to save this summary to your notes?`,
+    },
+  },
+  {
+    id: 'generate-image',
+    keywords: {
+      vi: ['tạo hình ảnh', 'tạo ảnh', 'vẽ hình', 'thiết kế ảnh'],
+      en: ['generate an image', 'generate image', 'create an image', 'draw an image'],
+    },
+    tools: [],
+    reply: {
+      vi: `Mình đã dựng 3 phương án cho ảnh mở đầu:
+
+1. Mascot đứng giữa nền gradient xanh brand, tư thế chào — trung tính, dùng được cho mọi buổi họp.
+2. Cận cảnh mắt neon của mascot, nền tối — nhấn mạnh cảm giác "trợ lý luôn theo dõi".
+3. Mascot cầm biểu đồ tăng trưởng nhỏ — hợp với slide báo cáo tiến độ.
+
+Đây là bản demo nên mình chưa xuất được file ảnh thật — bạn thích hướng nào, mình ghi chú lại để đội design triển khai.`,
+      en: `I sketched three directions for the cover image:
+
+1. The mascot centred on a brand-blue gradient, waving — neutral, works for any meeting.
+2. A close crop on its neon eyes, dark background — leans into "the assistant that's always watching."
+3. The mascot holding a small growth chart — fits a progress-report slide.
+
+This demo can't export an actual image file yet — tell me which direction you like and I will note
+it for design to build out.`,
+    },
+  },
   {
     id: 'brief',
     keywords: {
@@ -209,6 +279,10 @@ Say the word and I will draft replies for the first two.`,
         tool: 'jira',
         title: { vi: 'Đọc hoạt động Jira hôm qua', en: 'Reading yesterday’s Jira activity' },
         runMs: 1200,
+        // The one scripted failure: this intent has a single tool, so failing
+        // it stops the whole turn cleanly instead of leaving a half-answered
+        // reply claiming success.
+        failsFirstTime: true,
         rows: [
           { label: { vi: 'Ticket đã chuyển trạng thái', en: 'Tickets moved' }, value: { vi: '3', en: '3' } },
           { label: { vi: 'Bình luận', en: 'Comments' }, value: { vi: '7', en: '7' } },
@@ -267,10 +341,10 @@ export const FALLBACK: Intent = {
     },
   ],
   reply: {
-    vi: `Mình đã ghi nhận. Trong bản demo này Lumi trả lời sẵn cho bốn tình huống: tóm tắt ngày làm việc, đặt lịch họp, phân loại hộp thư và soạn báo cáo standup.
+    vi: `Mình đã ghi nhận. Trong bản demo này Lumi trả lời sẵn cho vài tình huống: tóm tắt ngày làm việc, đặt lịch họp, phân loại hộp thư, soạn báo cáo standup, tóm tắt tài liệu và tạo hình ảnh.
 
 Bạn thử một trong các gợi ý bên dưới để xem đầy đủ luồng gọi công cụ nhé.`,
-    en: `Noted. In this demo Lumi has scripted answers for four situations: briefing your day, scheduling a meeting, triaging the inbox and drafting a standup.
+    en: `Noted. In this demo Lumi has scripted answers for a handful of situations: briefing your day, scheduling a meeting, triaging the inbox, drafting a standup, summarizing a document and generating an image.
 
 Try one of the suggestions below to see the full tool-calling flow.`,
   },

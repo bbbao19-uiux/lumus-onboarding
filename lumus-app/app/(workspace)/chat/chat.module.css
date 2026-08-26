@@ -1,9 +1,53 @@
 .root {
+  /* The composer and the action fan are both docked to the bottom and have to
+     stack without overlapping, so their geometry lives here as tokens rather
+     than being repeated as magic numbers in three places. */
+  --composer-h: 52px;
+  --composer-inset: max(14px, env(safe-area-inset-bottom));
+  --fan-h: 84px;
+
   height: 100%;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-rows: minmax(0, 1fr);
+  /* Clears the fixed composer docked at the bottom so the last turn never
+     sits underneath it. */
+  padding-bottom: calc(var(--composer-inset) + var(--composer-h) + 12px);
+}
+
+/* The home state also has to clear the action fan sitting above the composer,
+   so the mascot stays centred in what is actually left rather than behind it. */
+.root[data-home='true'] {
+  padding-bottom: calc(var(--composer-inset) + var(--composer-h) + var(--fan-h) + 22px);
+}
+
+/* Listening replaces the fan with a single composer-height dock, so the
+   reservation above would leave the mascot floating high with dead space
+   under it. */
+.root[data-home='true'][data-voice='true'] {
+  padding-bottom: calc(var(--composer-inset) + var(--composer-h) + 12px);
+}
+
+/* A single floating icon button, not a header bar — the one piece of chrome
+   this chrome-free screen keeps, because "start over" needs to exist
+   somewhere once a conversation is in flight. Only rendered once `turns`
+   is non-empty; the home state has nothing to reset. */
+.newChatFab {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: var(--r-chip);
+  color: var(--text-secondary);
+  background-color: var(--glass-thin);
+  box-shadow: var(--glass-inner);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  backdrop-filter: blur(18px) saturate(var(--glass-sat));
 }
 
 .stream {
@@ -11,78 +55,508 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  /* Scrolls like any list, just without a visible track/thumb — the glass
+     UI has no chrome for one and a native scrollbar reads as a foreign
+     control cutting across it. */
+  scrollbar-width: none;
   display: grid;
   gap: 18px;
+  /* Default (message-list) alignment; the empty state below overrides this
+     to centre its single child, rather than packing it at the top of the
+     available space the way a top-aligned message list should. */
   align-content: start;
   padding: 4px 2px 8px;
 }
 
-/* --- Empty state ---------------------------------------------------------- */
+.stream::-webkit-scrollbar {
+  display: none;
+}
 
-.empty {
-  height: 100%;
+/* The empty state is a single centred item, not a top-packed list — grid's
+   align-content:start above would otherwise leave it stranded near the top
+   with the rest of the stream's height sitting empty underneath it.
+   `overflow: visible` matters here too: there is nothing to scroll with an
+   empty transcript, and `overflow-y: auto` above clips *both* axes (a
+   `visible` cross-axis computes to `auto`), which would cut the mascot off
+   the moment it is dragged more than a little way from centre. */
+.stream[data-empty='true'] {
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* --- Home state -------------------------------------------------------------
+ * Deliberately bare: the mascot is the entire UI. It holds a happy mood and a
+ * standing welcome bubble, and tapping it drops the actions out from under its
+ * feet — there is no composer and no always-on suggestion row.
+ * ------------------------------------------------------------------------- */
+
+.emptyStage {
+  position: relative;
+  display: flex;
+  transition: transform 280ms cubic-bezier(0.4, 0, 0.7, 0.2), opacity 280ms ease;
+}
+
+/* The bridge to the transcript: the big mascot scales away toward where the
+   40px inline one will appear, so the two read as the same character rather
+   than one vanishing and another popping in. */
+.emptyStage[data-phase='shrinking'] {
+  transform: scale(0.2) translateY(-18%);
+  opacity: 0;
+}
+
+/* Docked directly above the composer rather than hanging off the mascot's
+   feet, so the chips read as belonging to the input they feed. `position:
+   fixed` is why the fan is a child of `.root` and not of `.emptyStage`: that
+   element takes a `transform` while shrinking, which would make it the
+   containing block and drag the fan along with it. */
+.actionFan {
+  position: fixed;
+  bottom: calc(var(--composer-inset) + var(--composer-h) + 10px);
+  left: 50%;
+  translate: -50% 0;
+  z-index: 39;
   display: grid;
-  place-content: center;
-  justify-items: center;
+  gap: 9px;
+  width: min(94vw, 420px);
+  pointer-events: none;
+}
+
+.actionFan[data-open='true'] {
+  pointer-events: auto;
+}
+
+/* Each row is a marquee: a track holding the row's chips twice over, sliding
+   left (or right) forever, so the strip drifts on its own rather than waiting
+   to be scrolled. Two copies is what makes it seamless — translating the
+   track exactly -50% lands the second copy precisely where the first began,
+   and because the flex `gap` is uniform the seam is spaced like every other
+   join. The edges are faded rather than hard-cut, so a chip half in view
+   reads as "more over there" instead of a clipped bug. */
+.actionRow {
+  overflow: hidden;
+  padding: 2px 0;
+  mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+}
+
+.actionTrack {
+  display: flex;
+  gap: 9px;
+  width: max-content;
+}
+
+/* Drifting is the *full* fan's state, not merely an open one: while chips are
+   still being shaken out one at a time, a moving row would make them hard to
+   count and harder to hit. Once the last one lands the rows come alive. The
+   delay clears the chips' own drop (5 × 45ms of stagger plus the 300ms fall),
+   so they settle on a still row before it starts moving. */
+.actionFan[data-full='true'] .actionTrack {
+  animation: actionDrift 26s linear 620ms infinite;
+}
+
+.actionFan[data-full='true'] .actionTrack[data-dir='right'] {
+  animation-direction: reverse;
+}
+
+@keyframes actionDrift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Each chip drops in individually, tipped over and settling upright on a
+   springy curve so it reads as falling out rather than fading in. Which chips
+   are out is per-chip (`data-shown`) rather than a property of the fan, since
+   a shake reveals them one at a time. */
+.actionChip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 15px 8px 8px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 610;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background-color: var(--glass-thick);
+  box-shadow:
+    inset 0 1px 0 rgba(255 255 255 / 0.4),
+    inset 0 0 0 1px var(--glass-hairline),
+    0 3px 10px rgba(9 12 20 / 0.1);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  opacity: 0;
+  pointer-events: none;
+  /* Dropped from further up, tipped over harder, and landing faster than a
+     tasteful fade would: the drop is the whole point of the gesture, so it is
+     tuned to be unmistakable rather than subtle. The opacity leads the
+     transform so the chip is already visible while it is still falling,
+     instead of fading in after it has landed. */
+  transform: translateY(-52px) rotate(-16deg) scale(0.82);
+  transition:
+    opacity 90ms ease-out,
+    transform 300ms cubic-bezier(0.22, 1.7, 0.4, 1);
+}
+
+.actionChip[data-shown='true'] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) rotate(0deg) scale(1);
+}
+
+/* The per-chip stagger belongs to a tap, which drops the whole set at once.
+   A shake already spaces them a second apart, so adding the delay there would
+   only lag the chip behind the shake that produced it. */
+.actionFan[data-mode='all'] .actionChip[data-shown='true'] {
+  transition-delay: calc(var(--i) * 45ms);
+}
+
+.actionChip[data-shown='true']:active {
+  transform: scale(0.96);
+}
+
+/* --- A card shaken loose -------------------------------------------------
+ * Thrown from wherever the mascot is and dropped into the fan, so a shake
+ * visibly *produces* a chip instead of one quietly appearing at the bottom of
+ * the screen. Two layers again: the wrapper is parked at the mascot's centre
+ * and the inner element does the falling, so the centring translate and the
+ * animation never compete for `transform`.
+ * ------------------------------------------------------------------------- */
+
+.dropCard {
+  position: fixed;
+  left: var(--drop-x);
+  top: var(--drop-y);
+  translate: -50% -50%;
+  z-index: 41;
+  pointer-events: none;
+}
+
+.dropCardInner {
+  animation: cardDrop var(--drop-ms) cubic-bezier(0.34, 0.06, 0.48, 1) forwards;
+}
+
+/* The flying copy is a chip visually, but none of a chip's own reveal
+   transition should apply to it — the keyframes own its every frame. */
+.dropChip {
+  transition: none;
+}
+
+@keyframes cardDrop {
+  /* Squeezed out of the mascot: small, tilted, not yet visible. */
+  0% {
+    transform: translateY(0) scale(0.4) rotate(-18deg);
+    opacity: 0;
+  }
+  /* Popped clear at full size — the beat that reads as "it came from in there". */
+  20% {
+    transform: translateY(calc(var(--drop-dy) * 0.14)) scale(1.06) rotate(-9deg);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  /* Lands on the row and hands over to the real chip appearing underneath. */
+  100% {
+    transform: translateY(var(--drop-dy)) scale(0.94) rotate(7deg);
+    opacity: 0;
+  }
+}
+
+.actionChipIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  background-color: var(--bg-tertiary);
+}
+
+/* Each quick action gets its own icon tint — Calendar/Gmail/Jira reuse their
+   real brand colour (`--tool-accent-soft` already carries this everywhere
+   else a tool shows up); the two tool-less actions get a distinct pair of
+   their own so six chips read as six different things at a glance. */
+.actionChipIcon[data-tone='brief'] {
+  color: var(--color-brand-600);
+  background-color: var(--color-brand-50);
+}
+
+.actionChipIcon[data-tone='calendar'] {
+  color: #1b5ee4;
+  background-color: rgba(27, 94, 228, 0.14);
+}
+
+.actionChipIcon[data-tone='gmail'] {
+  color: #d92d20;
+  background-color: rgba(217, 45, 32, 0.13);
+}
+
+.actionChipIcon[data-tone='jira'] {
+  color: #0ba5ec;
+  background-color: rgba(11, 165, 236, 0.15);
+}
+
+.actionChipIcon[data-tone='doc'] {
+  color: #12805c;
+  background-color: rgba(18, 128, 92, 0.14);
+}
+
+.actionChipIcon[data-tone='image'] {
+  color: #9333ea;
+  background-color: rgba(147, 51, 234, 0.13);
+}
+
+:root[data-theme='dark'] .actionChipIcon[data-tone='brief'] {
+  color: var(--color-brand-300);
+  background-color: rgba(27, 94, 228, 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .actionChipIcon[data-tone='brief'] {
+    color: var(--color-brand-300);
+    background-color: rgba(27, 94, 228, 0.22);
+  }
+}
+
+/* --- Scan: "Lumi is reading everything" ----------------------------------
+ * A band of brand-blue light sweeping the full height of the screen, on a
+ * loop. Mounted from the moment a request is sent until the first line of the
+ * reply lands — not for the whole of `busy` — because that is precisely the
+ * stretch with nothing to show: once text starts streaming, the caret and the
+ * words themselves are the progress indicator and a sweep behind them is just
+ * noise competing for attention.
+ *
+ * Two layers rather than one gradient: the soft `.scanGlow` is the wash, and
+ * `.scanLine` is a crisp leading edge. Without the line it reads as a vague
+ * glow drifting past; without the glow the line reads as a rendering seam. */
+.scan {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  animation: scanIn 400ms ease;
+}
+
+/* One moving element carrying both layers, rather than animating each: a
+   percentage `translateY` resolves against the element's *own* height, so a
+   2px line and a 38%-tall glow given the same keyframes would travel wildly
+   different distances. Moving their shared parent keeps them locked together. */
+.scanBeam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38%;
+  animation: scanSweep 2.1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.scanGlow {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--color-brand-400) 16%, transparent) 55%,
+    color-mix(in srgb, var(--color-brand-300) 34%, transparent) 88%,
+    color-mix(in srgb, var(--color-brand-200) 46%, transparent) 100%
+  );
+  filter: blur(8px);
+}
+
+/* The bright leading edge, at the front of the glow so the pair reads as one
+   beam rather than two things moving in loose formation. Kept outside the
+   blurred layer so it stays crisp. */
+.scanLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in srgb, var(--color-brand-400) 70%, transparent) 30%,
+    color-mix(in srgb, var(--color-brand-400) 70%, transparent) 70%,
+    transparent 100%
+  );
+  box-shadow: 0 0 12px 2px color-mix(in srgb, var(--color-brand-300) 55%, transparent);
+}
+
+@keyframes scanIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* -100% starts the beam fully off the top; 263% is 100dvh past it, given the
+   glow's own 38% height (38 × 2.63 ≈ 100), so the sweep clears the screen
+   exactly once per cycle whatever the viewport height. */
+@keyframes scanSweep {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(263%);
+  }
+}
+
+/* --- Composer --------------------------------------------------------------
+ * Docked to the bottom in both the empty state and the transcript — the one
+ * piece of chrome besides the new-chat FAB that this chrome-free screen
+ * keeps, because typing a message has to be possible from either state. */
+.composer {
+  position: fixed;
+  left: 50%;
+  bottom: var(--composer-inset);
+  translate: -50% 0;
+  z-index: 40;
+  width: calc(100% - 28px);
+  max-width: 432px;
+  /* Fixed rather than content-derived, because `--composer-h` above positions
+     the action fan against it — the two must not be able to disagree. */
+  height: var(--composer-h);
+  display: flex;
+  align-items: center;
   gap: 6px;
-  text-align: center;
-  padding: 12px 0;
+  padding: 6px;
+  border-radius: 999px;
 }
 
-.emptyTitle {
-  font-size: 19px;
-  letter-spacing: -0.024em;
+.composerInput {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  color: var(--text-primary);
 }
 
-.emptySub {
-  font-size: 14px;
-  color: var(--text-tertiary);
-  max-width: 30ch;
-}
-
-.suggestTitle {
-  margin-top: 16px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+.composerInput::placeholder {
   color: var(--text-quaternary);
 }
 
-.suggestions {
+.composerIcon {
   display: grid;
-  gap: 8px;
-  width: 100%;
-  margin-top: 2px;
-}
-
-.suggestion {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 11px 13px;
-  border: 0;
-  border-radius: var(--r-control);
-  text-align: left;
-  font-size: 13.5px;
-  font-weight: 560;
-  color: var(--text-secondary);
-  background-color: var(--glass-thin);
-  box-shadow: inset 0 0 0 1px var(--glass-hairline);
-  -webkit-backdrop-filter: blur(16px) saturate(var(--glass-sat));
-  backdrop-filter: blur(16px) saturate(var(--glass-sat));
-}
-
-.suggestionIcon {
   flex: none;
-  display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+  background: none;
+}
+
+.composerIcon[data-variant='send'] {
+  color: #fff;
+  background-color: var(--color-brand-500);
+}
+
+.composerIcon[data-variant='stop'] {
   color: var(--text-secondary);
   background-color: var(--bg-tertiary);
+}
+
+@keyframes voiceDockIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+/* --- Voice dock (listening) --------------------------------------------------
+ * The whole of voice mode's chrome, and the same in both cases: no card and
+ * no mascot of its own. From a fresh conversation one is already centred on
+ * the screen above; mid-transcript there is none, and bringing one out just
+ * to listen made the screen busier than the moment deserved. Sized to the
+ * composer it stands in for, with the close button exactly where the
+ * composer's trailing button sits, so nothing moves under the thumb when the
+ * two swap.
+ * ------------------------------------------------------------------------- */
+
+.voiceDock {
+  /* One source of truth for both the pill's width and where the close button
+     sits relative to it — the offset below is derived from this, so the two
+     cannot drift apart. */
+  --voice-pill-w: min(30%, 116px);
+  --voice-gap: 10px;
+
+  position: fixed;
+  left: 50%;
+  bottom: var(--composer-inset);
+  translate: -50% 0;
+  z-index: 40;
+  width: calc(100% - 28px);
+  max-width: 432px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: voiceDockIn 260ms cubic-bezier(0.32, 1.2, 0.6, 1);
+}
+
+/* Solid brand colour filling the pill, sliding across it on a loop — the
+   voice coming in. An earlier pass floated a few blurred blobs over a pale
+   background instead; at this size they read as smudges rather than motion,
+   so the colour itself moves now. `background-size: 260%` is what gives the
+   gradient room to travel: at 100% there is nothing off-edge to slide in. */
+.voiceAmbient {
+  width: var(--voice-pill-w);
+  height: var(--composer-h);
+  border-radius: 999px;
+  background-image: linear-gradient(
+    100deg,
+    var(--color-brand-600) 0%,
+    var(--color-brand-400) 22%,
+    var(--color-brand-200) 42%,
+    var(--color-brand-400) 62%,
+    var(--color-brand-600) 82%,
+    var(--color-brand-400) 100%
+  );
+  background-size: 260% 100%;
+  box-shadow: 0 4px 14px rgba(27 94 228 / 0.28);
+  animation: voiceAmbientFlow 2600ms ease-in-out infinite alternate;
+}
+
+@keyframes voiceAmbientFlow {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+/* Same footprint as the composer's own trailing button, so the control does
+   not jump when voice mode opens or closes.
+
+   Taken out of the flex flow and hung off the pill's right edge instead: as a
+   flex sibling it added its own width to the row, so centring the row left the
+   *pill* sitting off-centre by half a button. Absolute keeps the pill on the
+   screen's centre line and lets the button follow it. */
+.voiceClose {
+  position: absolute;
+  left: calc(50% + var(--voice-pill-w) / 2 + var(--voice-gap));
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--composer-h);
+  height: var(--composer-h);
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+  background-color: var(--glass-thick);
+  box-shadow: var(--glass-lift-sm), var(--glass-inner);
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-sat));
+  backdrop-filter: blur(20px) saturate(var(--glass-sat));
 }
 
 /* --- Turns ---------------------------------------------------------------- */
@@ -97,37 +571,11 @@
   justify-items: end;
 }
 
-.who {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-quaternary);
-}
-
-.whoMark {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  color: var(--color-brand-600);
-  background-color: var(--color-brand-50);
-}
-
-:root[data-theme='dark'] .whoMark {
-  color: var(--color-brand-300);
-  background-color: rgba(27 94 228 / 0.22);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .whoMark {
-    color: var(--color-brand-300);
-    background-color: rgba(27 94 228 / 0.22);
-  }
+/* The mascot stands in for the assistant's name — no text label, just Lumi
+   itself, sized up enough that its mood (thinking squint, working orbit) is
+   readable inline above each reply rather than in the header corner. */
+.replyMascot {
+  margin-left: -4px;
 }
 
 /* The only saturated bubble in the transcript: what the user said. */
@@ -226,9 +674,14 @@
   gap: 7px;
 }
 
+/* Solid rather than glass: a tool card carries a small results table, and read
+   through a translucent panel the lattice and blooms behind it competed with
+   the numbers. `--bg-primary` is white in light mode, which is the only mode
+   chat runs in (`FORCED_LIGHT_PATHS`), but stays a token so the card follows
+   the palette rather than hard-coding a colour. */
 .tool {
   border-radius: var(--r-control);
-  background-color: var(--glass-thin);
+  background-color: var(--bg-primary);
   box-shadow: inset 0 0 0 1px var(--glass-hairline);
   overflow: hidden;
   transition: box-shadow 240ms ease;
@@ -237,6 +690,17 @@
 /* The tool's own brand colour appears only while it is actually running. */
 .tool[data-status='running'] {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tool-accent) 50%, transparent);
+}
+
+/* A failed call drops the tool's own colour for the error one — the point of
+   the card at that moment is that it did not work, not which tool it was. */
+.tool[data-status='error'] {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg-error-primary) 45%, transparent);
+}
+
+.tool[data-status='error'] .toolIcon {
+  color: var(--fg-error-primary);
+  background-color: color-mix(in srgb, var(--fg-error-primary) 12%, transparent);
 }
 
 .toolHead {
@@ -295,6 +759,10 @@
 
 .check {
   color: var(--fg-success-primary);
+}
+
+.errorMark {
+  color: var(--fg-error-primary);
 }
 
 .chevron {
@@ -409,82 +877,4 @@
   font-size: 13.5px;
   font-weight: 620;
   color: var(--text-success-primary);
-}
-
-/* --- Composer ------------------------------------------------------------- */
-
-.composer {
-  display: grid;
-  gap: 8px;
-  padding: 8px;
-  border-radius: var(--r-card);
-}
-
-.composerRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: end;
-}
-
-.textarea {
-  width: 100%;
-  min-height: 44px;
-  max-height: 132px;
-  resize: none;
-  border: 0;
-  outline: none;
-  background: transparent;
-  padding: 11px 10px;
-  /* 16px keeps iOS Safari from zooming when the field takes focus. */
-  font-size: 16px;
-  line-height: 1.35;
-  color: var(--text-primary);
-}
-
-.textarea::placeholder {
-  color: var(--text-placeholder);
-}
-
-.newChatBtn {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  min-height: 36px !important;
-  padding: 0 !important;
-}
-
-.sendBtn {
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0 !important;
-  border-radius: var(--r-chip) !important;
-}
-
-.chips {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 0 2px 2px;
-}
-
-.chips::-webkit-scrollbar {
-  display: none;
-}
-
-.chip {
-  flex: none;
-  max-width: 220px;
-  padding: 6px 11px;
-  border: 0;
-  border-radius: var(--r-chip);
-  font-size: 11.5px;
-  font-weight: 620;
-  color: var(--text-tertiary);
-  background-color: var(--bg-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

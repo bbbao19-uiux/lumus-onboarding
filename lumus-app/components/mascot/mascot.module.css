@@ -1,7 +1,7 @@
 .root {
   position: relative;
   width: var(--mascot-size, 160px);
-  aspect-ratio: 161 / 144;
+  aspect-ratio: 1 / 1;
   display: block;
   border: 0;
   padding: 0;
@@ -41,6 +41,31 @@
   transition: transform 240ms cubic-bezier(0.32, 1.5, 0.6, 1);
 }
 
+/* While held, the mark tracks the finger on both axes (`--drag-x`/`--drag-y`,
+   set imperatively from `Mascot.tsx` on every pointermove) — holding it is
+   meant to feel like actually gripping it, not just triggering a canned wobble
+   after the fact.
+   This deliberately sits on its own group *above* `.float`/`.react` rather
+   than joining the press squash on `.react`. Nested transforms compose;
+   competing declarations on one element do not — an `animation` replaces the
+   whole `transform` property, so any mood keyframe or the shake wobble would
+   have yanked the mark back to centre mid-drag. Same reasoning as the two
+   nested eye groups further down.
+   `transition: none` while dragging is as load-bearing as the transform:
+   with the spring left on, the mark lags a fifth of a second behind the finger
+   and reads as stuck. The spring returns on release, which is what eases it
+   home — including if a wobble is still running. */
+.drag {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(var(--drag-x, 0px), var(--drag-y, 0px));
+  transition: transform 260ms cubic-bezier(0.32, 1.5, 0.6, 1);
+}
+
+.root[data-dragging='true'] .drag {
+  transition: none;
+}
+
 .root[data-pressed='true'] .react {
   transform: scale(1.06, 0.9);
 }
@@ -49,8 +74,54 @@
   animation: shake 0.1s linear infinite;
 }
 
+/* Shaken: a quick side-to-side wobble that decays, so the gesture gets an
+   answer of its own before whatever suggestion it produced arrives. Distinct
+   from angry's `shake`, which is a fast permanent rattle rather than a
+   one-shot settle. It is origin-relative and composes with the drag offset for
+   free, because that offset lives on the `.drag` group *above* this one. */
+.root[data-shaking] .react {
+  animation: shakeWobble 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes shakeWobble {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  14% {
+    transform: translateX(-16px) rotate(-4deg);
+  }
+  32% {
+    transform: translateX(13px) rotate(3.2deg);
+  }
+  52% {
+    transform: translateX(-9px) rotate(-2.2deg);
+  }
+  72% {
+    transform: translateX(5px) rotate(1.2deg);
+  }
+  88% {
+    transform: translateX(-2px) rotate(-0.5deg);
+  }
+}
+
+/* Two eager hops on arrival, then settle into a gentle bob that never stops —
+   so a sustained happy mood (the home screen holds one) stays visibly happy
+   instead of freezing after the hops finish. */
 .root[data-mood='happy'] .react {
-  animation: hop 0.6s cubic-bezier(0.32, 1.5, 0.6, 1) 2;
+  animation:
+    hop 0.6s cubic-bezier(0.32, 1.5, 0.6, 1) 2,
+    happyBob 2.4s ease-in-out 1.2s infinite;
+}
+
+@keyframes happyBob {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-24px) scale(0.985, 1.015);
+  }
 }
 
 .root[data-mood='thinking'] .float,
@@ -68,19 +139,19 @@
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-29px);
   }
 }
 
 @keyframes shake {
   0% {
-    transform: translate(-2px, 0) rotate(-1.8deg);
+    transform: translate(-10px, 0) rotate(-1.8deg);
   }
   50% {
-    transform: translate(2px, -1px) rotate(1.8deg);
+    transform: translate(10px, -5px) rotate(1.8deg);
   }
   100% {
-    transform: translate(-2px, 0) rotate(-1.8deg);
+    transform: translate(-10px, 0) rotate(-1.8deg);
   }
 }
 
@@ -89,7 +160,7 @@
     transform: translateY(0) scale(1, 1);
   }
   30% {
-    transform: translateY(-14px) scale(0.95, 1.07);
+    transform: translateY(-67px) scale(0.95, 1.07);
   }
   62% {
     transform: translateY(0) scale(1.07, 0.93);
@@ -100,6 +171,80 @@
 }
 
 /* --- Body ------------------------------------------------------------------ */
+
+/* --- Radiating glow ---------------------------------------------------------
+ * A gentle swell out of the body, on top of the steady `.aura` below. Sits
+ * behind the artwork so it only ever reads as a halo around the silhouette.
+ *
+ * Blurred much more heavily than the aura (34px against 16px): at this size a
+ * lightly-blurred ring still reads as a ring, and the point is a soft bloom
+ * with no visible edge to it.
+ * ------------------------------------------------------------------------- */
+
+.radiateRing {
+  /* Duration, swell distance and peak opacity are all custom properties
+     rather than baked into the keyframe, so a mood can retune any of them
+     without redefining the animation — and the two rings' offset can stay
+     locked to *half of whatever the duration is* instead of a number that
+     only happened to be half of one specific duration. */
+  --radiate-duration: 5.4s;
+  --radiate-scale-end: 1.3;
+  --radiate-peak-opacity: 0.3;
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  filter: blur(34px);
+  animation: radiate var(--radiate-duration) ease-out infinite;
+}
+
+/* Half a cycle behind the first, so one ring is always on its way out and the
+   swell never stops for a beat — derived from the duration in effect rather
+   than a fixed offset, so it stays correct under every mood's override. */
+.radiateRing:nth-of-type(2) {
+  animation-delay: calc(var(--radiate-duration) / -2);
+}
+
+/* Louder while a request is in flight — the same moments the aura itself
+   brightens — so "working" reads from across the screen. */
+.root[data-mood='thinking'] .radiateRing,
+.root[data-mood='working'] .radiateRing {
+  --radiate-duration: 3s;
+}
+
+/* Voice mode runs on `watching`. Listening is the one moment this glow is
+   the *only* sign anything is happening — there is no message streaming in
+   to also draw the eye — so it swells a third further out and 30% brighter
+   at peak than every other mood gets. */
+.root[data-mood='watching'] .radiateRing {
+  --radiate-duration: 3s;
+  --radiate-scale-end: 1.69;
+  --radiate-peak-opacity: 0.39;
+}
+
+.root[data-mood='sleeping'] .radiateRing {
+  --radiate-duration: 8s;
+}
+
+/* The inline transcript markers opt out along with everything else live: a
+   pulsing halo on a 40px mark beside a finished answer is motion with nothing
+   to say. */
+.root[data-quiet='true'] .radiate {
+  display: none;
+}
+
+@keyframes radiate {
+  0% {
+    transform: scale(0.68);
+    opacity: 0;
+  }
+  30% {
+    opacity: var(--radiate-peak-opacity);
+  }
+  100% {
+    transform: scale(var(--radiate-scale-end));
+    opacity: 0;
+  }
+}
 
 .aura {
   filter: blur(16px);
@@ -121,9 +266,22 @@
   opacity: 0.22;
 }
 
+/* Slower and softer than working/thinking's urgent pulse — a warm glow, not
+   a "processing" signal, so a held happy mood reads calm rather than busy. */
+.root[data-mood='happy'] .aura {
+  opacity: 0.85;
+  animation: auraGlow 2.6s ease-in-out infinite;
+}
+
 @keyframes auraPulse {
   50% {
     opacity: 0.55;
+  }
+}
+
+@keyframes auraGlow {
+  50% {
+    opacity: 0.62;
   }
 }
 
@@ -156,12 +314,23 @@
   opacity: 0.85;
 }
 
-/* --- Eyes ------------------------------------------------------------------ */
+/* --- Eyes -------------------------------------------------------------------
+ * Neon layering, back to front: a wide saturated halo (`eyeGlowOuter`), a
+ * tighter glow (`eyeGlowInner`), then the solid white core. No pupil — mood
+ * is carried entirely by the eye's own shape (below), the same way the
+ * eye-shape reference library draws it.
+ *
+ * There is deliberately no rim stroke. One used to sit on top at 6px of
+ * `--mascot-eye-neon` (a saturated `#2fe3ff`), but a crisp fully-opaque
+ * outline reads as a sticker border rather than emitted light, and that
+ * turquoise fought the body's royal blue. The bloom alone carries the neon;
+ * the white core has plenty of contrast against the body without help.
+ * ------------------------------------------------------------------------- */
 
 .eye {
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 260ms cubic-bezier(0.32, 1.4, 0.6, 1);
+  transition: transform 340ms cubic-bezier(0.32, 1.4, 0.6, 1);
   animation: blink 6.2s ease-in-out infinite;
 }
 
@@ -169,22 +338,31 @@
   animation-delay: 40ms;
 }
 
-@keyframes blink {
-  0%,
-  93%,
-  100% {
-    transform: scaleY(1);
-  }
-  96% {
-    transform: scaleY(0.06);
-  }
+/* Alert, slightly rounder eyes while watching a field — the frame widens a
+   touch instead of just tracking the caret, so "paying attention" reads in
+   the eye shape itself. */
+.root[data-mood='watching'] .eye {
+  transform: scaleX(1.08);
+  animation: none;
 }
 
 /* Squint while working: reads as concentration. A CSS animation outranks a
    normal transform declaration, so the blink loop has to stop for this to show. */
-.root[data-mood='thinking'] .eye,
 .root[data-mood='working'] .eye {
-  transform: scaleY(0.74);
+  transform: scaleX(1.08) scaleY(0.74);
+  animation: none;
+}
+
+/* Thinking reads as "puzzled" through asymmetry — one eye stays a rounder
+   capsule, the other flattens into a wide squint, mirroring the lopsided
+   confused-state reference. */
+.root[data-mood='thinking'] .eye {
+  transform: scaleY(0.86);
+  animation: none;
+}
+
+.root[data-mood='thinking'] .eyeRight {
+  transform: scaleX(1.35) scaleY(0.5);
   animation: none;
 }
 
@@ -195,31 +373,374 @@
   animation: none;
 }
 
+/* Wide, flat crescents — a happy squint rather than a plain vertical shrink. */
 .root[data-mood='happy'] .eye {
-  transform: scaleY(0.5) translateY(-2px);
+  transform: scaleX(1.45) scaleY(0.42) translateY(-2px);
   animation: none;
 }
 
+/* A wider, flatter glare than a simple squint, with a slight skew for menace. */
 .root[data-mood='angry'] .eye {
-  transform: scaleY(0.62) translateY(3px);
+  transform: scaleX(1.6) scaleY(0.34) skewX(-6deg) translateY(3px);
   animation: none;
 }
 
-.pupils {
-  transition: opacity 200ms ease;
+/* --- Eye-shape library ------------------------------------------------------
+ * The sixteen named expressions of `EYE_EXPRESSIONS` (`markPaths.ts`),
+ * activated by the optional `expression` prop rather than by mood — every
+ * app screen leaves that prop unset, so `data-expression` never renders and
+ * none of these rules match there.
+ *
+ * Two numbers per eye, both taken from that state's reference SVG (see
+ * `scripts/port-eye-expressions.mjs`): a `scale()` from the eye path's
+ * bounding box over `neutral`'s, and a `rotate()` from the mirrored half of
+ * the two eyes' rest-frame rotation. The rotation is what an earlier pass
+ * missed, and without it every state collapsed into a near-identical
+ * capsule — it is the whole difference between `angry`'s converging \ / and
+ * `sad`'s splayed / \.
+ *
+ * The right eye's rule has the same specificity as the left's, so it wins on
+ * source order alone: keep each pair adjacent, left first.
+ * ------------------------------------------------------------------------- */
+
+.root[data-expression='neutral'] .eye {
+  transform: rotate(-7.9deg) scale(1, 1);
+  animation: none;
 }
 
-.root[data-mood='shy'] .pupils,
-.root[data-mood='sleeping'] .pupils {
-  opacity: 0;
+.root[data-expression='neutral'] .eyeRight {
+  transform: rotate(7.9deg) scale(1, 1);
+  animation: none;
 }
+
+.root[data-expression='attentive'] .eye {
+  transform: rotate(-1.98deg) scale(1.129, 1.068);
+  animation: none;
+}
+
+.root[data-expression='attentive'] .eyeRight {
+  transform: rotate(1.98deg) scale(1.129, 1.068);
+  animation: none;
+}
+
+.root[data-expression='surprised'] .eye {
+  transform: rotate(0.31deg) scale(2.05, 1.141);
+  animation: none;
+}
+
+.root[data-expression='surprised'] .eyeRight {
+  transform: rotate(-0.31deg) scale(2.05, 1.141);
+  animation: none;
+}
+
+.root[data-expression='excited'] .eye {
+  transform: rotate(-6.26deg) scale(2.05, 1.359);
+  animation: none;
+}
+
+.root[data-expression='excited'] .eyeRight {
+  transform: rotate(6.26deg) scale(2.05, 1.359);
+  animation: none;
+}
+
+.root[data-expression='happy'] .eye {
+  transform: rotate(11.15deg) scale(1.452, 0.413);
+  animation: none;
+}
+
+.root[data-expression='happy'] .eyeRight {
+  transform: rotate(-11.15deg) scale(1.452, 0.413);
+  animation: none;
+}
+
+.root[data-expression='laughing'] .eye {
+  transform: rotate(15.81deg) scale(1.828, 0.316);
+  animation: none;
+}
+
+.root[data-expression='laughing'] .eyeRight {
+  transform: rotate(-15.81deg) scale(1.828, 0.316);
+  animation: none;
+}
+
+.root[data-expression='angry'] .eye {
+  transform: rotate(28.64deg) scale(1.828, 0.364);
+  animation: none;
+}
+
+.root[data-expression='angry'] .eyeRight {
+  transform: rotate(-28.64deg) scale(1.828, 0.364);
+  animation: none;
+}
+
+.root[data-expression='sad'] .eye {
+  transform: rotate(-26.18deg) scale(1.183, 0.971);
+  animation: none;
+}
+
+.root[data-expression='sad'] .eyeRight {
+  transform: rotate(26.18deg) scale(1.183, 0.971);
+  animation: none;
+}
+
+.root[data-expression='scared'] .eye {
+  transform: rotate(6.75deg) scale(2.05, 1.456);
+  animation: none;
+}
+
+.root[data-expression='scared'] .eyeRight {
+  transform: rotate(-6.75deg) scale(2.05, 1.456);
+  animation: none;
+}
+
+.root[data-expression='suspicious'] .eye {
+  transform: rotate(-2.01deg) scale(1.129, 0.971);
+  animation: none;
+}
+
+.root[data-expression='suspicious'] .eyeRight {
+  transform: rotate(2.01deg) scale(1.183, 0.364);
+  animation: none;
+}
+
+.root[data-expression='confused'] .eye {
+  transform: rotate(-17.89deg) scale(1.075, 1.068);
+  animation: none;
+}
+
+.root[data-expression='confused'] .eyeRight {
+  transform: rotate(17.89deg) scale(1.505, 0.413);
+  animation: none;
+}
+
+.root[data-expression='curious'] .eye {
+  transform: rotate(4.23deg) scale(1.29, 1.117);
+  animation: none;
+}
+
+.root[data-expression='curious'] .eyeRight {
+  transform: rotate(-4.23deg) scale(1.075, 0.922);
+  animation: none;
+}
+
+/* --- Voice-mode blink -------------------------------------------------------
+ * One blink for every expression, on its own nested layer.
+ *
+ * The first pass put the blink on `.eye` itself, which meant per-expression
+ * keyframes (the 0%/100% stops had to restate that expression's own pose) and,
+ * worse, a visible stutter: the eye reopened into the *old* expression and
+ * only then morphed into the new one, so every state change read as two
+ * separate movements. `.eyeBlink` sits between `.eye` (the pose) and
+ * `.eyeWander` (the drift) and only ever touches `scaleY`, so it composes with
+ * whatever pose is underneath instead of replacing it — and the screen can
+ * swap the expression at the blink's midpoint, behind shut eyes, so the eye
+ * opens *into* the new pose in one continuous movement.
+ * ------------------------------------------------------------------------- */
+
+.eyeBlink {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.root[data-blinking='true'] .eyeBlink {
+  animation: voiceBlink 260ms ease-in-out;
+}
+
+/* The pose swap happens mid-blink; `.eye`'s 340ms morph would otherwise still
+   be running as the lid reopens, showing the tail of it. Cutting the
+   transition for the duration makes the swap instant while it is hidden. */
+.root[data-blinking='true'] .eye {
+  transition: none;
+}
+
+@keyframes voiceBlink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.06);
+  }
+}
+
+.root[data-expression='proud'] .eye {
+  transform: rotate(12.56deg) scale(1.613, 0.364);
+  animation: none;
+}
+
+.root[data-expression='proud'] .eyeRight {
+  transform: rotate(-12.56deg) scale(1.613, 0.364);
+  animation: none;
+}
+
+.root[data-expression='shy'] .eye {
+  transform: rotate(2.57deg) scale(0.914, 0.728);
+  animation: none;
+}
+
+.root[data-expression='shy'] .eyeRight {
+  transform: rotate(-2.57deg) scale(0.914, 0.728);
+  animation: none;
+}
+
+.root[data-expression='unimpressed'] .eye {
+  transform: rotate(-1.27deg) scale(1.613, 0.291);
+  animation: none;
+}
+
+.root[data-expression='unimpressed'] .eyeRight {
+  transform: rotate(1.27deg) scale(1.613, 0.291);
+  animation: none;
+}
+
+.root[data-expression='sleepy'] .eye {
+  transform: rotate(0.97deg) scale(1.075, 1.019);
+  animation: none;
+}
+
+.root[data-expression='sleepy'] .eyeRight {
+  transform: rotate(-0.97deg) scale(1.075, 1.019);
+  animation: none;
+}
+
+/* A light, continuous idle drift — echoing the reference library's own
+   per-frame matrix() wander, simplified to one shared keyframe rather than
+   a bespoke ~100-step animation per expression. Lives on its own inner
+   group so it always runs, independent of whatever mood/expression scale
+   or blink `.eye` itself is carrying. */
+.eyeWander {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: eyeWander 4.2s ease-in-out infinite alternate;
+}
+
+.eyeRight .eyeWander {
+  animation-duration: 4.7s;
+  animation-delay: -1.1s;
+}
+
+@keyframes eyeWander {
+  0% {
+    transform: translate(-2.5px, 1px) rotate(-2deg);
+  }
+  50% {
+    transform: translate(1.5px, -2px) rotate(1.5deg);
+  }
+  100% {
+    transform: translate(-1px, 2px) rotate(-1deg);
+  }
+}
+
+/* Shut eyes beat any expression. `shy` and `sleeping` are closed-eye states,
+   and no eye *shape* can express "closed" — so these have to come after the
+   library and win on source order. It matters because a screen may hold an
+   expression indefinitely: chat's home holds `neutral`, which otherwise kept
+   the eyes wide open through the whole idle-sleep state. The wander stops too,
+   or a shut eye keeps wobbling under the lids. */
+.root[data-mood='shy'] .eye,
+.root[data-mood='shy'] .eyeRight,
+.root[data-mood='sleeping'] .eye,
+.root[data-mood='sleeping'] .eyeRight {
+  transform: scaleY(0.07);
+  animation: none;
+}
+
+/* --- Exact-ported idle wander, all 16 expressions -------------------------
+ * Each reference file's own `oeil0`/`oeil1` `matrix()` keyframes, ported
+ * rather than approximated: a delta relative to that state's own rest frame,
+ * keeping only the 2x2 rotate/scale/skew part. The source's translate values
+ * are mostly an artifact of rotating about a pivot at its viewBox's `0 0`,
+ * far from the eye, which turns into a large wrong offset once re-pivoted at
+ * our own eye's centre; the linear part has no such pivot dependency.
+ * Timing (2.967s, linear, alternate) is copied from source. Runs on the inner
+ * `.eyeWander` group so it composes with the static shape above instead of
+ * fighting it for the same property. Regenerate with
+ * `node scripts/port-eye-expressions.mjs <path-to-reference-svgs>`.
+ * ------------------------------------------------------------------------- */
+
+.root[data-expression='neutral'] .eye .eyeWander{animation:eyeWander-neutral-l 2.967s linear infinite alternate}
+.root[data-expression='neutral'] .eyeRight .eyeWander{animation:eyeWander-neutral-r 2.967s linear infinite alternate}
+.root[data-expression='attentive'] .eye .eyeWander{animation:eyeWander-attentive-l 2.967s linear infinite alternate}
+.root[data-expression='attentive'] .eyeRight .eyeWander{animation:eyeWander-attentive-r 2.967s linear infinite alternate}
+.root[data-expression='surprised'] .eye .eyeWander{animation:eyeWander-surprised-l 2.967s linear infinite alternate}
+.root[data-expression='surprised'] .eyeRight .eyeWander{animation:eyeWander-surprised-r 2.967s linear infinite alternate}
+.root[data-expression='excited'] .eye .eyeWander{animation:eyeWander-excited-l 2.967s linear infinite alternate}
+.root[data-expression='excited'] .eyeRight .eyeWander{animation:eyeWander-excited-r 2.967s linear infinite alternate}
+.root[data-expression='happy'] .eye .eyeWander{animation:eyeWander-happy-l 2.967s linear infinite alternate}
+.root[data-expression='happy'] .eyeRight .eyeWander{animation:eyeWander-happy-r 2.967s linear infinite alternate}
+.root[data-expression='laughing'] .eye .eyeWander{animation:eyeWander-laughing-l 2.967s linear infinite alternate}
+.root[data-expression='laughing'] .eyeRight .eyeWander{animation:eyeWander-laughing-r 2.967s linear infinite alternate}
+.root[data-expression='angry'] .eye .eyeWander{animation:eyeWander-angry-l 2.967s linear infinite alternate}
+.root[data-expression='angry'] .eyeRight .eyeWander{animation:eyeWander-angry-r 2.967s linear infinite alternate}
+.root[data-expression='sad'] .eye .eyeWander{animation:eyeWander-sad-l 2.967s linear infinite alternate}
+.root[data-expression='sad'] .eyeRight .eyeWander{animation:eyeWander-sad-r 2.967s linear infinite alternate}
+.root[data-expression='scared'] .eye .eyeWander{animation:eyeWander-scared-l 2.967s linear infinite alternate}
+.root[data-expression='scared'] .eyeRight .eyeWander{animation:eyeWander-scared-r 2.967s linear infinite alternate}
+.root[data-expression='suspicious'] .eye .eyeWander{animation:eyeWander-suspicious-l 2.967s linear infinite alternate}
+.root[data-expression='suspicious'] .eyeRight .eyeWander{animation:eyeWander-suspicious-r 2.967s linear infinite alternate}
+.root[data-expression='confused'] .eye .eyeWander{animation:eyeWander-confused-l 2.967s linear infinite alternate}
+.root[data-expression='confused'] .eyeRight .eyeWander{animation:eyeWander-confused-r 2.967s linear infinite alternate}
+.root[data-expression='curious'] .eye .eyeWander{animation:eyeWander-curious-l 2.967s linear infinite alternate}
+.root[data-expression='curious'] .eyeRight .eyeWander{animation:eyeWander-curious-r 2.967s linear infinite alternate}
+.root[data-expression='proud'] .eye .eyeWander{animation:eyeWander-proud-l 2.967s linear infinite alternate}
+.root[data-expression='proud'] .eyeRight .eyeWander{animation:eyeWander-proud-r 2.967s linear infinite alternate}
+.root[data-expression='shy'] .eye .eyeWander{animation:eyeWander-shy-l 2.967s linear infinite alternate}
+.root[data-expression='shy'] .eyeRight .eyeWander{animation:eyeWander-shy-r 2.967s linear infinite alternate}
+.root[data-expression='unimpressed'] .eye .eyeWander{animation:eyeWander-unimpressed-l 2.967s linear infinite alternate}
+.root[data-expression='unimpressed'] .eyeRight .eyeWander{animation:eyeWander-unimpressed-r 2.967s linear infinite alternate}
+.root[data-expression='sleepy'] .eye .eyeWander{animation:eyeWander-sleepy-l 2.967s linear infinite alternate}
+.root[data-expression='sleepy'] .eyeRight .eyeWander{animation:eyeWander-sleepy-r 2.967s linear infinite alternate}
+
+/* Shut eyes also stop the wander. Placed after the per-expression wander
+   rules above, which are one class more specific than a mood selector, so
+   source order is the only thing that can beat them. Without this a sleeping
+   mascot keeps wobbling its eyes under the closed lids. */
+.root[data-mood='shy'] .eye .eyeWander,
+.root[data-mood='shy'] .eyeRight .eyeWander,
+.root[data-mood='sleeping'] .eye .eyeWander,
+.root[data-mood='sleeping'] .eyeRight .eyeWander {
+  animation: none;
+}
+
+@keyframes eyeWander-neutral-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1.0097,0,-0.0052,1,0,0)}17.978%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}19.101%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}20.225%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}21.348%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}22.472%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}23.596%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}24.719%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}25.843%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}26.966%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}28.09%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}29.213%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}30.337%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}31.461%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}32.584%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}33.708%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}34.831%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}35.955%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}37.079%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}38.202%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}39.326%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}40.449%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}41.573%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}42.697%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}43.82%{transform:matrix(1.0097,-0.0097,-0.0052,1.0052,0,0)}44.944%{transform:matrix(1.006,-0.0097,-0.0151,1.0052,0,0)}46.067%{transform:matrix(1.006,-0.0097,-0.0151,1.0052,0,0)}47.191%{transform:matrix(1.006,-0.0097,-0.0151,1.0052,0,0)}48.315%{transform:matrix(1.006,-0.0018,-0.0151,0.62,0,0)}49.438%{transform:matrix(1.006,0.0023,-0.0151,0.225,0,0)}50.562%{transform:matrix(1.006,-0.0037,-0.0151,0.2401,0,0)}51.685%{transform:matrix(1.006,-0.0009,-0.0151,0.56,0,0)}52.809%{transform:matrix(1.0157,-0.0078,-0.0203,0.8852,0,0)}53.933%{transform:matrix(1.0157,-0.0097,-0.0203,1.0052,0,0)}55.056%{transform:matrix(1.0157,-0.0097,-0.0203,1.0052,0,0)}56.18%{transform:matrix(1.0157,-0.0097,-0.0203,1.0052,0,0)}57.303%{transform:matrix(1.0157,-0.0097,-0.0203,1.0052,0,0)}58.427%{transform:matrix(1.0157,-0.0097,-0.0203,1.0052,0,0)}59.551%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}60.674%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}61.798%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}62.921%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}64.045%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}65.169%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}66.292%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}67.416%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}68.539%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}69.663%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}70.787%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}71.91%{transform:matrix(1.0157,-0.006,-0.0203,1.0151,0,0)}73.034%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}74.157%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}75.281%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}76.404%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}77.528%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}78.652%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}79.775%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}80.899%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}82.022%{transform:matrix(1.006,-0.006,-0.0151,1.0151,0,0)}83.146%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}84.27%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}85.393%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}86.517%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}87.64%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}88.764%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}89.888%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}91.011%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}92.135%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}93.258%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}94.382%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}95.506%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}96.629%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}97.753%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}98.876%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}100%{transform:matrix(1.006,-0.0023,-0.0151,1.025,0,0)}}
+@keyframes eyeWander-neutral-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1.0155,0,-0.0083,1,0,0)}12.36%{transform:matrix(1.0155,0,-0.0083,1,0,0)}13.483%{transform:matrix(1.0155,0,-0.0083,1,0,0)}14.607%{transform:matrix(1.0155,0,-0.0083,1,0,0)}15.73%{transform:matrix(1.0155,0,-0.0083,1,0,0)}16.854%{transform:matrix(1.0155,0,-0.0083,1,0,0)}17.978%{transform:matrix(1.0155,0,-0.0083,1,0,0)}19.101%{transform:matrix(1.0155,0,-0.0083,1,0,0)}20.225%{transform:matrix(1.0155,0,-0.0083,1,0,0)}21.348%{transform:matrix(1.0155,0,-0.0083,1,0,0)}22.472%{transform:matrix(1.0155,0,-0.0083,1,0,0)}23.596%{transform:matrix(1.0155,0,-0.0083,1,0,0)}24.719%{transform:matrix(1.0155,0,-0.0083,1,0,0)}25.843%{transform:matrix(1.0155,0,-0.0083,1,0,0)}26.966%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}28.09%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}29.213%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}30.337%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}31.461%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}32.584%{transform:matrix(1.0155,-0.0155,-0.0083,1.0083,0,0)}33.708%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}34.831%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}35.955%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}37.079%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}38.202%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}39.326%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}40.449%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}41.573%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}42.697%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}43.82%{transform:matrix(1.0309,-0.0155,-0.0166,1.0083,0,0)}44.944%{transform:matrix(1.03,-0.0155,-0.028,1.0083,0,0)}46.067%{transform:matrix(1.03,-0.0155,-0.028,1.0083,0,0)}47.191%{transform:matrix(1.03,-0.0155,-0.028,1.0083,0,0)}48.315%{transform:matrix(1.03,-0.014,-0.028,0.6265,0,0)}49.438%{transform:matrix(1.03,0.002,-0.028,0.2251,0,0)}50.562%{transform:matrix(1.0455,0.0029,-0.0363,0.2365,0,0)}51.685%{transform:matrix(1.0455,-0.0031,-0.0363,0.5612,0,0)}52.809%{transform:matrix(1.0455,-0.0092,-0.0363,0.8859,0,0)}53.933%{transform:matrix(1.0455,-0.0155,-0.0363,1.0083,0,0)}55.056%{transform:matrix(1.0455,-0.0155,-0.0363,1.0083,0,0)}56.18%{transform:matrix(1.0455,-0.0155,-0.0363,1.0083,0,0)}57.303%{transform:matrix(1.0455,-0.0155,-0.0363,1.0083,0,0)}58.427%{transform:matrix(1.0455,-0.0155,-0.0363,1.0083,0,0)}59.551%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}60.674%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}61.798%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}62.921%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}64.045%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}65.169%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}66.292%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}67.416%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}68.539%{transform:matrix(1.0455,-0.0145,-0.0363,1.0197,0,0)}69.663%{transform:matrix(1.0455,-0.03,-0.0363,1.028,0,0)}70.787%{transform:matrix(1.0455,-0.03,-0.0363,1.028,0,0)}71.91%{transform:matrix(1.0455,-0.03,-0.0363,1.028,0,0)}73.034%{transform:matrix(1.03,-0.03,-0.028,1.028,0,0)}74.157%{transform:matrix(1.03,-0.03,-0.028,1.028,0,0)}75.281%{transform:matrix(1.03,-0.03,-0.028,1.028,0,0)}76.404%{transform:matrix(1.03,-0.03,-0.028,1.028,0,0)}77.528%{transform:matrix(1.03,-0.03,-0.028,1.028,0,0)}78.652%{transform:matrix(1.0145,-0.03,-0.0197,1.028,0,0)}79.775%{transform:matrix(1.0145,-0.03,-0.0197,1.028,0,0)}80.899%{transform:matrix(1.0145,-0.03,-0.0197,1.028,0,0)}82.022%{transform:matrix(1.0145,-0.03,-0.0197,1.028,0,0)}83.146%{transform:matrix(1.0145,-0.0291,-0.0197,1.0394,0,0)}84.27%{transform:matrix(1.0145,-0.0291,-0.0197,1.0394,0,0)}85.393%{transform:matrix(0.9991,-0.0291,-0.0114,1.0394,0,0)}86.517%{transform:matrix(0.9991,-0.0291,-0.0114,1.0394,0,0)}87.64%{transform:matrix(0.9991,-0.0291,-0.0114,1.0394,0,0)}88.764%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}89.888%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}91.011%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}92.135%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}93.258%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}94.382%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}95.506%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}96.629%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}97.753%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}98.876%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}100%{transform:matrix(0.9991,-0.0445,-0.0114,1.0477,0,0)}}
+@keyframes eyeWander-attentive-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1.001,0,0.01,1,0,0)}3.371%{transform:matrix(1.001,0,0.01,1,0,0)}4.494%{transform:matrix(1.001,0,0.01,1,0,0)}5.618%{transform:matrix(1.001,0,0.01,1,0,0)}6.742%{transform:matrix(1.001,0,0.01,1,0,0)}7.865%{transform:matrix(1.001,0,0.01,1,0,0)}8.989%{transform:matrix(1.001,0,0.01,1,0,0)}10.112%{transform:matrix(1.001,0,0.01,1,0,0)}11.236%{transform:matrix(1.001,0,0.01,1,0,0)}12.36%{transform:matrix(1.001,0,0.01,1,0,0)}13.483%{transform:matrix(1.001,0,0.01,1,0,0)}14.607%{transform:matrix(1.001,0,0.01,1,0,0)}15.73%{transform:matrix(1.001,0,0.01,1,0,0)}16.854%{transform:matrix(1.001,0,0.01,1,0,0)}17.978%{transform:matrix(1.001,0,0.01,1,0,0)}19.101%{transform:matrix(1.001,0,0.01,1,0,0)}20.225%{transform:matrix(1.001,0,0.01,1,0,0)}21.348%{transform:matrix(1.001,0,0.01,1,0,0)}22.472%{transform:matrix(1.001,0,0.01,1,0,0)}23.596%{transform:matrix(1.001,0,0.01,1,0,0)}24.719%{transform:matrix(1.001,0,0.01,1,0,0)}25.843%{transform:matrix(1.001,0,0.01,1,0,0)}26.966%{transform:matrix(1.001,0,0.01,1,0,0)}28.09%{transform:matrix(1.001,0,0.01,1,0,0)}29.213%{transform:matrix(1.001,0,0.01,1,0,0)}30.337%{transform:matrix(1.001,0,0.01,1,0,0)}31.461%{transform:matrix(1.001,0,0.01,1,0,0)}32.584%{transform:matrix(1.001,0,0.01,1,0,0)}33.708%{transform:matrix(1.001,0,0.01,1,0,0)}34.831%{transform:matrix(1.001,0,0.01,1,0,0)}35.955%{transform:matrix(1.001,0,0.01,1,0,0)}37.079%{transform:matrix(1.001,0,0.01,1,0,0)}38.202%{transform:matrix(1.001,0,0.01,1,0,0)}39.326%{transform:matrix(1.001,0,0.01,1,0,0)}40.449%{transform:matrix(1.001,0,0.01,1,0,0)}41.573%{transform:matrix(1.001,0,0.01,1,0,0)}42.697%{transform:matrix(1.001,0,0.01,1,0,0)}43.82%{transform:matrix(1.001,0,0.01,1,0,0)}44.944%{transform:matrix(1.001,0,0.01,1,0,0)}46.067%{transform:matrix(1.001,0,0.01,1,0,0)}47.191%{transform:matrix(1.001,0,0.01,1,0,0)}48.315%{transform:matrix(1.001,0.0016,0.01,0.616,0,0)}49.438%{transform:matrix(1.001,0.0022,0.01,0.222,0,0)}50.562%{transform:matrix(1.001,0.0043,0.01,0.2421,0,0)}51.685%{transform:matrix(1.001,-0.0045,0.01,0.5559,0,0)}52.809%{transform:matrix(1.001,-0.0021,0.01,0.879,0,0)}53.933%{transform:matrix(1.001,0,0.01,1,0,0)}55.056%{transform:matrix(1.001,0,0.01,1,0,0)}56.18%{transform:matrix(1.001,0,0.01,1,0,0)}57.303%{transform:matrix(1.001,0,0.01,1,0,0)}58.427%{transform:matrix(1.001,0,0.01,1,0,0)}59.551%{transform:matrix(1.001,0,0.01,1,0,0)}60.674%{transform:matrix(1.001,0,0.01,1,0,0)}61.798%{transform:matrix(1.001,0,0.01,1,0,0)}62.921%{transform:matrix(1.001,0,0.01,1,0,0)}64.045%{transform:matrix(1.001,0,0.01,1,0,0)}65.169%{transform:matrix(1.001,0,0.01,1,0,0)}66.292%{transform:matrix(1.001,0,0.01,1,0,0)}67.416%{transform:matrix(1.001,0,0.01,1,0,0)}68.539%{transform:matrix(1.001,0,0.01,1,0,0)}69.663%{transform:matrix(1.001,0,0.01,1,0,0)}70.787%{transform:matrix(1.001,0,0.01,1,0,0)}71.91%{transform:matrix(1.001,0,0.01,1,0,0)}73.034%{transform:matrix(1.001,0,0.01,1,0,0)}74.157%{transform:matrix(1.001,0,0.01,1,0,0)}75.281%{transform:matrix(1.001,0,0.01,1,0,0)}76.404%{transform:matrix(1.001,0,0.01,1,0,0)}77.528%{transform:matrix(1.001,0,0.01,1,0,0)}78.652%{transform:matrix(1.001,0,0.01,1,0,0)}79.775%{transform:matrix(1.001,0,0.01,1,0,0)}80.899%{transform:matrix(1.001,0,0.01,1,0,0)}82.022%{transform:matrix(1.001,0,0.01,1,0,0)}83.146%{transform:matrix(1.001,0,0.01,1,0,0)}84.27%{transform:matrix(1.001,0,0.01,1,0,0)}85.393%{transform:matrix(1.001,0,0.01,1,0,0)}86.517%{transform:matrix(1.001,0,0.01,1,0,0)}87.64%{transform:matrix(1.001,0,0.01,1,0,0)}88.764%{transform:matrix(1.001,0,0.01,1,0,0)}89.888%{transform:matrix(1.001,0,0.01,1,0,0)}91.011%{transform:matrix(1.001,0,0.01,1,0,0)}92.135%{transform:matrix(1.001,0,0.01,1,0,0)}93.258%{transform:matrix(1.001,0,0.01,1,0,0)}94.382%{transform:matrix(1.001,0,0.01,1,0,0)}95.506%{transform:matrix(1.001,0,0.01,1,0,0)}96.629%{transform:matrix(1.001,0,0.01,1,0,0)}97.753%{transform:matrix(1.001,0,0.01,1,0,0)}98.876%{transform:matrix(1.001,0,0.01,1,0,0)}100%{transform:matrix(1.001,0,0.01,1,0,0)}}
+@keyframes eyeWander-attentive-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1.0003,0,0.0101,1,0,0)}3.371%{transform:matrix(1.0003,0,0.0101,1,0,0)}4.494%{transform:matrix(1.0003,0,0.0101,1,0,0)}5.618%{transform:matrix(1.0003,0,0.0101,1,0,0)}6.742%{transform:matrix(1.0003,0,0.0101,1,0,0)}7.865%{transform:matrix(1.0003,0,0.0101,1,0,0)}8.989%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}10.112%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}11.236%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}12.36%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}13.483%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}14.607%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}15.73%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}16.854%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}17.978%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}19.101%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}20.225%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}21.348%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}22.472%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}23.596%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}24.719%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}25.843%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}26.966%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}28.09%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}29.213%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}30.337%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}31.461%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}32.584%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}33.708%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}34.831%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}35.955%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}37.079%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}38.202%{transform:matrix(1.0003,-0.0108,0.0101,1.0009,0,0)}39.326%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}40.449%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}41.573%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}42.697%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}43.82%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}44.944%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}46.067%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}47.191%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}48.315%{transform:matrix(1.0112,-0.0125,0.0092,0.6172,0,0)}49.438%{transform:matrix(1.0112,-0.0036,0.0092,0.2225,0,0)}50.562%{transform:matrix(1.0112,-0.003,0.0092,0.2427,0,0)}51.685%{transform:matrix(1.0112,-0.0036,0.0092,0.5558,0,0)}52.809%{transform:matrix(1.0112,-0.0148,0.0092,0.88,0,0)}53.933%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}55.056%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}56.18%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}57.303%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}58.427%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}59.551%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}60.674%{transform:matrix(1.0112,-0.0108,0.0092,1.0009,0,0)}61.798%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}62.921%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}64.045%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}65.169%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}66.292%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}67.416%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}68.539%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}69.663%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}70.787%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}71.91%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}73.034%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}74.157%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}75.281%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}76.404%{transform:matrix(1.0112,-0.0217,0.0092,1.0018,0,0)}77.528%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}78.652%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}79.775%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}80.899%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}82.022%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}83.146%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}84.27%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}85.393%{transform:matrix(1.0003,-0.0217,0.0101,1.0018,0,0)}86.517%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}87.64%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}88.764%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}89.888%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}91.011%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}92.135%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}93.258%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}94.382%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}95.506%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}96.629%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}97.753%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}98.876%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}100%{transform:matrix(1.0003,-0.0325,0.0101,1.0026,0,0)}}
+@keyframes eyeWander-surprised-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,0,0,1,0,0)}29.213%{transform:matrix(1,0,0,1,0,0)}30.337%{transform:matrix(1,0,0,1,0,0)}31.461%{transform:matrix(1,0,0,1,0,0)}32.584%{transform:matrix(1,0,0,1,0,0)}33.708%{transform:matrix(1,0,0,1,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,0,0,1,0,0)}40.449%{transform:matrix(1,0,0,1,0,0)}41.573%{transform:matrix(1,0,0,1,0,0)}42.697%{transform:matrix(1,0,0,1,0,0)}43.82%{transform:matrix(1,0,0,1,0,0)}44.944%{transform:matrix(1,0,0,1,0,0)}46.067%{transform:matrix(1,0,0,1,0,0)}47.191%{transform:matrix(1,0,0,1,0,0)}48.315%{transform:matrix(1,0,0,0.61,0,0)}49.438%{transform:matrix(1,0,0,0.23,0,0)}50.562%{transform:matrix(1,0,0,0.24,0,0)}51.685%{transform:matrix(1,0,0,0.56,0,0)}52.809%{transform:matrix(1,0,0,0.87,0,0)}53.933%{transform:matrix(1,0,0,1,0,0)}55.056%{transform:matrix(1,0,0,1,0,0)}56.18%{transform:matrix(0.9897,0,0,1,0,0)}57.303%{transform:matrix(0.9897,0,0,1,0,0)}58.427%{transform:matrix(0.9897,0,0.01,1,0,0)}59.551%{transform:matrix(0.9897,0,0.01,1,0,0)}60.674%{transform:matrix(0.9897,0,0.01,1,0,0)}61.798%{transform:matrix(0.9897,0,0.01,1,0,0)}62.921%{transform:matrix(0.9897,0,0.01,1,0,0)}64.045%{transform:matrix(0.9897,0,0.01,1,0,0)}65.169%{transform:matrix(0.9897,0,0.01,1,0,0)}66.292%{transform:matrix(0.9897,0.0103,0.01,1,0,0)}67.416%{transform:matrix(0.9897,0.0103,0.01,1,0,0)}68.539%{transform:matrix(1,0.0103,0.01,1,0,0)}69.663%{transform:matrix(1,0.0103,0.01,1,0,0)}70.787%{transform:matrix(1,0.0103,0.01,1,0,0)}71.91%{transform:matrix(1,0.0103,0.01,1,0,0)}73.034%{transform:matrix(1,0.0103,0.01,1,0,0)}74.157%{transform:matrix(1,0.0103,0,1,0,0)}75.281%{transform:matrix(1,0.0103,0,1,0,0)}76.404%{transform:matrix(1,0.0103,0,1,0,0)}77.528%{transform:matrix(1,0.0103,0,1,0,0)}78.652%{transform:matrix(1,0.0103,0,1,0,0)}79.775%{transform:matrix(1,0.0103,0,1,0,0)}80.899%{transform:matrix(1,0.0103,0,1,0,0)}82.022%{transform:matrix(1,0.0103,0,1,0,0)}83.146%{transform:matrix(1,0.0103,0,1,0,0)}84.27%{transform:matrix(1,0.0103,0,1,0,0)}85.393%{transform:matrix(1,0.0103,0,1,0,0)}86.517%{transform:matrix(1,0.0103,0,1,0,0)}87.64%{transform:matrix(1,0.0103,0,1,0,0)}88.764%{transform:matrix(1,0.0103,0,1,0,0)}89.888%{transform:matrix(1,0.0103,0,1,0,0)}91.011%{transform:matrix(1,0.0103,0,1,0,0)}92.135%{transform:matrix(1,0.0103,0,1,0,0)}93.258%{transform:matrix(1,0.0103,0,1,0,0)}94.382%{transform:matrix(1,0.0103,0,1,0,0)}95.506%{transform:matrix(1,0.0103,0,1,0,0)}96.629%{transform:matrix(1,0.0103,0.01,1,0,0)}97.753%{transform:matrix(1,0.0103,0.01,1,0,0)}98.876%{transform:matrix(1,0.0103,0.01,1,0,0)}100%{transform:matrix(1,0.0103,0.01,1,0,0)}}
+@keyframes eyeWander-surprised-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,0,0,1,0,0)}29.213%{transform:matrix(1,0,0,1,0,0)}30.337%{transform:matrix(1,0,0,1,0,0)}31.461%{transform:matrix(1,0,0,1,0,0)}32.584%{transform:matrix(1,0,0,1,0,0)}33.708%{transform:matrix(1,0,0,1,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,0,0,1,0,0)}40.449%{transform:matrix(1.011,0,0,1,0,0)}41.573%{transform:matrix(1.011,0,0,1,0,0)}42.697%{transform:matrix(1.011,0,0,1,0,0)}43.82%{transform:matrix(1.011,0,0,1,0,0)}44.944%{transform:matrix(1.011,0,0,1,0,0)}46.067%{transform:matrix(1.011,0,0,1,0,0)}47.191%{transform:matrix(1.011,-0.011,0,1,0,0)}48.315%{transform:matrix(1.011,-0.0043,0,0.61,0,0)}49.438%{transform:matrix(1.011,0.0025,0,0.23,0,0)}50.562%{transform:matrix(1.011,0.0026,0,0.24,0,0)}51.685%{transform:matrix(1.011,-0.0048,0,0.56,0,0)}52.809%{transform:matrix(1.011,-0.0014,0,0.87,0,0)}53.933%{transform:matrix(1.011,-0.011,0,1,0,0)}55.056%{transform:matrix(1.011,-0.011,0,1,0,0)}56.18%{transform:matrix(1.011,-0.011,0,1,0,0)}57.303%{transform:matrix(1.011,-0.011,0,1,0,0)}58.427%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}59.551%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}60.674%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}61.798%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}62.921%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}64.045%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}65.169%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}66.292%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}67.416%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}68.539%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}69.663%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}70.787%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}71.91%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}73.034%{transform:matrix(1.0111,-0.011,0.01,1,0,0)}74.157%{transform:matrix(1.011,-0.011,0,1,0,0)}75.281%{transform:matrix(1.011,-0.011,0,1,0,0)}76.404%{transform:matrix(1.011,-0.011,0,1,0,0)}77.528%{transform:matrix(1,-0.011,0,1,0,0)}78.652%{transform:matrix(1,-0.011,0,1,0,0)}79.775%{transform:matrix(1,-0.022,0,1,0,0)}80.899%{transform:matrix(1,-0.022,0,1,0,0)}82.022%{transform:matrix(1,-0.022,0,1,0,0)}83.146%{transform:matrix(1,-0.022,0,1,0,0)}84.27%{transform:matrix(1,-0.022,0,1,0,0)}85.393%{transform:matrix(1,-0.022,0,1,0,0)}86.517%{transform:matrix(1,-0.022,0,1,0,0)}87.64%{transform:matrix(1,-0.022,0,1,0,0)}88.764%{transform:matrix(1,-0.022,0,1,0,0)}89.888%{transform:matrix(1,-0.022,0,1,0,0)}91.011%{transform:matrix(1,-0.022,0,1,0,0)}92.135%{transform:matrix(1,-0.022,0,1,0,0)}93.258%{transform:matrix(1,-0.022,0,1,0,0)}94.382%{transform:matrix(1,-0.022,0,1,0,0)}95.506%{transform:matrix(1,-0.022,0,1,0,0)}96.629%{transform:matrix(1.0001,-0.033,0.01,1,0,0)}97.753%{transform:matrix(1.0001,-0.033,0.01,1,0,0)}98.876%{transform:matrix(1.0001,-0.033,0.01,1,0,0)}100%{transform:matrix(1.0001,-0.033,0.01,1,0,0)}}
+@keyframes eyeWander-excited-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,-0.001,0,0.9899,0,0)}8.989%{transform:matrix(1,-0.001,0,0.9899,0,0)}10.112%{transform:matrix(1,-0.001,0,0.9899,0,0)}11.236%{transform:matrix(1,-0.001,0,0.9899,0,0)}12.36%{transform:matrix(1,-0.001,0,0.9899,0,0)}13.483%{transform:matrix(1,-0.001,0,0.9899,0,0)}14.607%{transform:matrix(1,-0.001,0,0.9899,0,0)}15.73%{transform:matrix(1,-0.001,0,0.9899,0,0)}16.854%{transform:matrix(1,-0.001,0,0.9899,0,0)}17.978%{transform:matrix(1,-0.001,0,0.9899,0,0)}19.101%{transform:matrix(1,-0.001,0,0.9899,0,0)}20.225%{transform:matrix(1,-0.001,0,0.9899,0,0)}21.348%{transform:matrix(1,-0.001,0,0.9899,0,0)}22.472%{transform:matrix(1,-0.001,0,0.9899,0,0)}23.596%{transform:matrix(1,-0.0112,0,0.9914,0,0)}24.719%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}25.843%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}26.966%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}28.09%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}29.213%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}30.337%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}31.461%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}32.584%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}33.708%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}34.831%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}35.955%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}37.079%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}38.202%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}39.326%{transform:matrix(1.001,-0.0112,0.0101,0.9914,0,0)}40.449%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}41.573%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}42.697%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}43.82%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}44.944%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}46.067%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}47.191%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}48.315%{transform:matrix(1.001,0.0012,0.0101,0.6121,0,0)}49.438%{transform:matrix(1.001,0.0025,0.0101,0.2241,0,0)}50.562%{transform:matrix(0.9909,0.0035,0.0115,0.2342,0,0)}51.685%{transform:matrix(0.9909,-0.005,0.0115,0.5517,0,0)}52.809%{transform:matrix(0.9909,-0.0033,0.0115,0.8678,0,0)}53.933%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}55.056%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}56.18%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}57.303%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}58.427%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}59.551%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}60.674%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}61.798%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}62.921%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}64.045%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}65.169%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}66.292%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}67.416%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}68.539%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}69.663%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}70.787%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}71.91%{transform:matrix(0.9909,-0.001,0.0115,0.9899,0,0)}73.034%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}74.157%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}75.281%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}76.404%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}77.528%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}78.652%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}79.775%{transform:matrix(1.001,-0.001,0.0101,0.9899,0,0)}80.899%{transform:matrix(1,-0.001,0,0.9899,0,0)}82.022%{transform:matrix(1,-0.001,0,0.9899,0,0)}83.146%{transform:matrix(1,-0.001,0,0.9899,0,0)}84.27%{transform:matrix(1,-0.001,0,0.9899,0,0)}85.393%{transform:matrix(1,-0.001,0,0.9899,0,0)}86.517%{transform:matrix(1,0.0091,0,0.9885,0,0)}87.64%{transform:matrix(1,0.0091,0,0.9885,0,0)}88.764%{transform:matrix(1,0.0091,0,0.9885,0,0)}89.888%{transform:matrix(1,0.0091,0,0.9885,0,0)}91.011%{transform:matrix(1,0.0091,0,0.9885,0,0)}92.135%{transform:matrix(1,0.0081,0,0.9784,0,0)}93.258%{transform:matrix(1,0.0081,0,0.9784,0,0)}94.382%{transform:matrix(1,0.0081,0,0.9784,0,0)}95.506%{transform:matrix(1,0.0081,0,0.9784,0,0)}96.629%{transform:matrix(1,0.0081,0,0.9784,0,0)}97.753%{transform:matrix(1,0.0081,0,0.9784,0,0)}98.876%{transform:matrix(1,0.0081,0,0.9784,0,0)}100%{transform:matrix(1,0.0081,0,0.9784,0,0)}}
+@keyframes eyeWander-excited-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1.0114,0,0.0021,1,0,0)}16.854%{transform:matrix(1.0114,0,0.0021,1,0,0)}17.978%{transform:matrix(1.0114,0,0.0021,1,0,0)}19.101%{transform:matrix(1.0114,0,0.0021,1,0,0)}20.225%{transform:matrix(1.0114,0,0.0021,1,0,0)}21.348%{transform:matrix(1.0114,0,0.0021,1,0,0)}22.472%{transform:matrix(1.0114,0,0.0021,1,0,0)}23.596%{transform:matrix(1.0114,0,0.0021,1,0,0)}24.719%{transform:matrix(1.0114,0,0.0021,1,0,0)}25.843%{transform:matrix(1.0114,0,0.0021,1,0,0)}26.966%{transform:matrix(1.0114,0,0.0021,1,0,0)}28.09%{transform:matrix(1.0114,0,0.0021,1,0,0)}29.213%{transform:matrix(1.0114,0,0.0021,1,0,0)}30.337%{transform:matrix(1.0114,0,0.0021,1,0,0)}31.461%{transform:matrix(1.0114,0,0.0021,1,0,0)}32.584%{transform:matrix(1.0114,0,0.0021,1,0,0)}33.708%{transform:matrix(1.0114,0,0.0021,1,0,0)}34.831%{transform:matrix(1.0114,0,0.0021,1,0,0)}35.955%{transform:matrix(1.0114,0,0.0021,1,0,0)}37.079%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}38.202%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}39.326%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}40.449%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}41.573%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}42.697%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}43.82%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}44.944%{transform:matrix(1.0114,-0.0114,0.0021,0.9979,0,0)}46.067%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}47.191%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}48.315%{transform:matrix(1.0228,-0.0014,0.0042,0.612,0,0)}49.438%{transform:matrix(1.0228,-0.0028,0.0042,0.224,0,0)}50.562%{transform:matrix(1.0228,-0.0039,0.0042,0.234,0,0)}51.685%{transform:matrix(1.0228,-0.0058,0.0042,0.55,0,0)}52.809%{transform:matrix(1.0228,-0.0077,0.0042,0.8659,0,0)}53.933%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}55.056%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}56.18%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}57.303%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}58.427%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}59.551%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}60.674%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}61.798%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}62.921%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}64.045%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}65.169%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}66.292%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}67.416%{transform:matrix(1.0216,-0.0102,0.0142,0.9879,0,0)}68.539%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}69.663%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}70.787%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}71.91%{transform:matrix(1.0228,-0.0102,0.0042,0.9879,0,0)}73.034%{transform:matrix(1.0228,-0.0216,0.0042,0.9858,0,0)}74.157%{transform:matrix(1.0228,-0.0216,0.0042,0.9858,0,0)}75.281%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}76.404%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}77.528%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}78.652%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}79.775%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}80.899%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}82.022%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}83.146%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}84.27%{transform:matrix(1.0114,-0.0216,0.0021,0.9858,0,0)}85.393%{transform:matrix(1,-0.0216,0,0.9858,0,0)}86.517%{transform:matrix(1,-0.0216,0,0.9858,0,0)}87.64%{transform:matrix(1,-0.0216,0,0.9858,0,0)}88.764%{transform:matrix(1,-0.0216,0,0.9858,0,0)}89.888%{transform:matrix(1,-0.033,0,0.9837,0,0)}91.011%{transform:matrix(1,-0.033,0,0.9837,0,0)}92.135%{transform:matrix(1,-0.033,0,0.9837,0,0)}93.258%{transform:matrix(1,-0.033,0,0.9837,0,0)}94.382%{transform:matrix(1,-0.033,0,0.9837,0,0)}95.506%{transform:matrix(1,-0.033,0,0.9837,0,0)}96.629%{transform:matrix(1,-0.033,0,0.9837,0,0)}97.753%{transform:matrix(1,-0.033,0,0.9837,0,0)}98.876%{transform:matrix(1,-0.033,0,0.9837,0,0)}100%{transform:matrix(1,-0.033,0,0.9837,0,0)}}
+@keyframes eyeWander-happy-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,0,0,1,0,0)}29.213%{transform:matrix(1,0,0,1,0,0)}30.337%{transform:matrix(1,0,0,1,0,0)}31.461%{transform:matrix(1,0,0,1,0,0)}32.584%{transform:matrix(1,0,0,1,0,0)}33.708%{transform:matrix(1,0,0,1,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,0,0,1,0,0)}40.449%{transform:matrix(1,0,0,1,0,0)}41.573%{transform:matrix(1,0,0,1,0,0)}42.697%{transform:matrix(1,0,0,1,0,0)}43.82%{transform:matrix(1,0,0,1,0,0)}44.944%{transform:matrix(1,0,0,1,0,0)}46.067%{transform:matrix(1,0,0,1,0,0)}47.191%{transform:matrix(1,0,0,1,0,0)}48.315%{transform:matrix(1,0.0005,0,0.6084,0,0)}49.438%{transform:matrix(1,-0.0008,0,0.2266,0,0)}50.562%{transform:matrix(1,-0.0027,0,0.2365,0,0)}51.685%{transform:matrix(1,-0.0002,0,0.5567,0,0)}52.809%{transform:matrix(1,0.0023,0,0.8768,0,0)}53.933%{transform:matrix(1,0,0,1,0,0)}55.056%{transform:matrix(1,0,0,1,0,0)}56.18%{transform:matrix(1,0,0,1,0,0)}57.303%{transform:matrix(1,0,0,1,0,0)}58.427%{transform:matrix(1,0,0,1,0,0)}59.551%{transform:matrix(1,0,0,1,0,0)}60.674%{transform:matrix(1,0,0,1,0,0)}61.798%{transform:matrix(1,0,0,1,0,0)}62.921%{transform:matrix(1,0,0,1,0,0)}64.045%{transform:matrix(1,0,0,1,0,0)}65.169%{transform:matrix(1,0,0,1,0,0)}66.292%{transform:matrix(1,0,0,1,0,0)}67.416%{transform:matrix(1,0,0,1,0,0)}68.539%{transform:matrix(1,0,0,1,0,0)}69.663%{transform:matrix(1,0,0,1,0,0)}70.787%{transform:matrix(1,0,0,1,0,0)}71.91%{transform:matrix(1,0,0,1,0,0)}73.034%{transform:matrix(1,0,0,1,0,0)}74.157%{transform:matrix(1,0,0,1,0,0)}75.281%{transform:matrix(1,0,0,1,0,0)}76.404%{transform:matrix(1,0.01,0,1.0022,0,0)}77.528%{transform:matrix(1,0.01,0,1.0022,0,0)}78.652%{transform:matrix(1,0.01,0,1.0022,0,0)}79.775%{transform:matrix(1,0.01,0,1.0022,0,0)}80.899%{transform:matrix(1,0.01,0,1.0022,0,0)}82.022%{transform:matrix(1,0.01,0,1.0022,0,0)}83.146%{transform:matrix(1,0.01,0,1.0022,0,0)}84.27%{transform:matrix(1,0.01,0,1.0022,0,0)}85.393%{transform:matrix(1,0.01,0,1.0022,0,0)}86.517%{transform:matrix(1,0.01,0,1.0022,0,0)}87.64%{transform:matrix(1,0.01,0,1.0022,0,0)}88.764%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}89.888%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}91.011%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}92.135%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}93.258%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}94.382%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}95.506%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}96.629%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}97.753%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}98.876%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}100%{transform:matrix(1.01,0.01,0.0022,1.0022,0,0)}}
+@keyframes eyeWander-happy-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,-0.0109,0,1.0028,0,0)}8.989%{transform:matrix(1,-0.0109,0,1.0028,0,0)}10.112%{transform:matrix(1,-0.0109,0,1.0028,0,0)}11.236%{transform:matrix(1,-0.0109,0,1.0028,0,0)}12.36%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}13.483%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}14.607%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}15.73%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}16.854%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}17.978%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}19.101%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}20.225%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}21.348%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}22.472%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}23.596%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}24.719%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}25.843%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}26.966%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}28.09%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}29.213%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}30.337%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}31.461%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}32.584%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}33.708%{transform:matrix(1.0109,-0.0129,-0.0028,0.993,0,0)}34.831%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}35.955%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}37.079%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}38.202%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}39.326%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}40.449%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}41.573%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}42.697%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}43.82%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}44.944%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}46.067%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}47.191%{transform:matrix(1.0109,-0.0109,-0.0028,1.0028,0,0)}48.315%{transform:matrix(1.0218,-0.0115,-0.0056,0.6112,0,0)}49.438%{transform:matrix(1.0218,0.0009,-0.0056,0.2266,0,0)}50.562%{transform:matrix(1.0218,-0.008,-0.0056,0.2392,0,0)}51.685%{transform:matrix(1.0218,-0.0107,-0.0056,0.5595,0,0)}52.809%{transform:matrix(1.0218,-0.0154,-0.0056,0.87,0,0)}53.933%{transform:matrix(1.0218,-0.0109,-0.0056,1.0028,0,0)}55.056%{transform:matrix(1.0218,-0.0109,-0.0056,1.0028,0,0)}56.18%{transform:matrix(1.0218,-0.0109,-0.0056,1.0028,0,0)}57.303%{transform:matrix(1.0218,-0.0109,-0.0056,1.0028,0,0)}58.427%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}59.551%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}60.674%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}61.798%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}62.921%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}64.045%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}65.169%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}66.292%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}67.416%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}68.539%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}69.663%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}70.787%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}71.91%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}73.034%{transform:matrix(1.0218,-0.0218,-0.0056,1.0056,0,0)}74.157%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}75.281%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}76.404%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}77.528%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}78.652%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}79.775%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}80.899%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}82.022%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}83.146%{transform:matrix(1.0109,-0.0218,-0.0028,1.0056,0,0)}84.27%{transform:matrix(1,-0.0327,0,1.0084,0,0)}85.393%{transform:matrix(1,-0.0327,0,1.0084,0,0)}86.517%{transform:matrix(1,-0.0327,0,1.0084,0,0)}87.64%{transform:matrix(1,-0.0327,0,1.0084,0,0)}88.764%{transform:matrix(1,-0.0327,0,1.0084,0,0)}89.888%{transform:matrix(1,-0.0327,0,1.0084,0,0)}91.011%{transform:matrix(1,-0.0327,0,1.0084,0,0)}92.135%{transform:matrix(1,-0.0327,0,1.0084,0,0)}93.258%{transform:matrix(1,-0.0327,0,1.0084,0,0)}94.382%{transform:matrix(1,-0.0327,0,1.0084,0,0)}95.506%{transform:matrix(1,-0.0327,0,1.0084,0,0)}96.629%{transform:matrix(1,-0.0327,0,1.0084,0,0)}97.753%{transform:matrix(1,-0.0327,0,1.0084,0,0)}98.876%{transform:matrix(1,-0.0327,0,1.0084,0,0)}100%{transform:matrix(1,-0.0327,0,1.0084,0,0)}}
+@keyframes eyeWander-laughing-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,-0.0099,0,0.9968,0,0)}29.213%{transform:matrix(1,-0.0099,0,0.9968,0,0)}30.337%{transform:matrix(1,-0.0099,0,0.9968,0,0)}31.461%{transform:matrix(1,-0.0099,0,0.9968,0,0)}32.584%{transform:matrix(1,-0.0099,0,0.9968,0,0)}33.708%{transform:matrix(1,-0.0099,0,0.9968,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,-0.0027,0,1.0099,0,0)}40.449%{transform:matrix(1,-0.0027,0,1.0099,0,0)}41.573%{transform:matrix(1,-0.0027,0,1.0099,0,0)}42.697%{transform:matrix(1,-0.0027,0,1.0099,0,0)}43.82%{transform:matrix(1,-0.0027,0,1.0099,0,0)}44.944%{transform:matrix(1,-0.0027,0,1.0099,0,0)}46.067%{transform:matrix(1,-0.0027,0,1.0099,0,0)}47.191%{transform:matrix(1,-0.0027,0,1.0099,0,0)}48.315%{transform:matrix(1,-0.0032,0,0.6119,0,0)}49.438%{transform:matrix(1,0.0035,0,0.2269,0,0)}50.562%{transform:matrix(1,-0.0018,0,0.2467,0,0)}51.685%{transform:matrix(0.9901,0.0002,-0.0032,0.5592,0,0)}52.809%{transform:matrix(0.9901,-0.0004,-0.0032,0.8816,0,0)}53.933%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}55.056%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}56.18%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}57.303%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}58.427%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}59.551%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}60.674%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}61.798%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}62.921%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}64.045%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}65.169%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}66.292%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}67.416%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}68.539%{transform:matrix(0.9928,-0.0027,-0.0131,1.0099,0,0)}69.663%{transform:matrix(0.9901,-0.0027,-0.0032,1.0099,0,0)}70.787%{transform:matrix(1,-0.0027,0,1.0099,0,0)}71.91%{transform:matrix(1,-0.0027,0,1.0099,0,0)}73.034%{transform:matrix(1,-0.0027,0,1.0099,0,0)}74.157%{transform:matrix(1,-0.0027,0,1.0099,0,0)}75.281%{transform:matrix(1,-0.0027,0,1.0099,0,0)}76.404%{transform:matrix(1,-0.0027,0,1.0099,0,0)}77.528%{transform:matrix(1,-0.0027,0,1.0099,0,0)}78.652%{transform:matrix(1,-0.0027,0,1.0099,0,0)}79.775%{transform:matrix(1,-0.0027,0,1.0099,0,0)}80.899%{transform:matrix(1,-0.0027,0,1.0099,0,0)}82.022%{transform:matrix(1,-0.0027,0,1.0099,0,0)}83.146%{transform:matrix(1,-0.0027,0,1.0099,0,0)}84.27%{transform:matrix(1,0.0072,0,1.0131,0,0)}85.393%{transform:matrix(1,0.0072,0,1.0131,0,0)}86.517%{transform:matrix(1,0.0072,0,1.0131,0,0)}87.64%{transform:matrix(1,0.0072,0,1.0131,0,0)}88.764%{transform:matrix(1,0.0072,0,1.0131,0,0)}89.888%{transform:matrix(1,0.0072,0,1.0131,0,0)}91.011%{transform:matrix(1,0.0072,0,1.0131,0,0)}92.135%{transform:matrix(1,0.0072,0,1.0131,0,0)}93.258%{transform:matrix(1,0.0072,0,1.0131,0,0)}94.382%{transform:matrix(1,0.0072,0,1.0131,0,0)}95.506%{transform:matrix(1,0.0072,0,1.0131,0,0)}96.629%{transform:matrix(1,0.0072,0,1.0131,0,0)}97.753%{transform:matrix(1,0.0072,0,1.0131,0,0)}98.876%{transform:matrix(1,0.0072,0,1.0131,0,0)}100%{transform:matrix(1,0.0072,0,1.0131,0,0)}}
+@keyframes eyeWander-laughing-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1.0107,0,-0.0039,1,0,0)}20.225%{transform:matrix(1.0107,0,-0.0039,1,0,0)}21.348%{transform:matrix(1.0107,0,-0.0039,1,0,0)}22.472%{transform:matrix(1.0107,0,-0.0039,1,0,0)}23.596%{transform:matrix(1.0107,0,-0.0039,1,0,0)}24.719%{transform:matrix(1.0107,0,-0.0039,1,0,0)}25.843%{transform:matrix(1.0107,0,-0.0039,1,0,0)}26.966%{transform:matrix(1.0107,0,-0.0039,1,0,0)}28.09%{transform:matrix(1.0107,0,-0.0039,1,0,0)}29.213%{transform:matrix(1.0107,0,-0.0039,1,0,0)}30.337%{transform:matrix(1.0107,0,-0.0039,1,0,0)}31.461%{transform:matrix(1.0107,0,-0.0039,1,0,0)}32.584%{transform:matrix(1.0107,0,-0.0039,1,0,0)}33.708%{transform:matrix(1.0107,0,-0.0039,1,0,0)}34.831%{transform:matrix(1.0107,0,-0.0039,1,0,0)}35.955%{transform:matrix(1.0107,0,-0.0039,1,0,0)}37.079%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}38.202%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}39.326%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}40.449%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}41.573%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}42.697%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}43.82%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}44.944%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}46.067%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}47.191%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}48.315%{transform:matrix(1.0107,-0.0073,-0.0039,0.6156,0,0)}49.438%{transform:matrix(1.0107,-0.0038,-0.0039,0.2272,0,0)}50.562%{transform:matrix(1.0107,-0.0009,-0.0039,0.2369,0,0)}51.685%{transform:matrix(1.0215,-0.0002,-0.0079,0.5592,0,0)}52.809%{transform:matrix(1.0215,-0.0132,-0.0079,0.8758,0,0)}53.933%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}55.056%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}56.18%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}57.303%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}58.427%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}59.551%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}60.674%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}61.798%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}62.921%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}64.045%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}65.169%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}66.292%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}67.416%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}68.539%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}69.663%{transform:matrix(1.0215,-0.0107,-0.0079,1.0039,0,0)}70.787%{transform:matrix(1.0107,-0.0107,-0.0039,1.0039,0,0)}71.91%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}73.034%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}74.157%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}75.281%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}76.404%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}77.528%{transform:matrix(1.0107,-0.0215,-0.0039,1.0079,0,0)}78.652%{transform:matrix(1.0136,-0.0215,0.0058,1.0079,0,0)}79.775%{transform:matrix(1.0136,-0.0215,0.0058,1.0079,0,0)}80.899%{transform:matrix(1.0136,-0.0215,0.0058,1.0079,0,0)}82.022%{transform:matrix(1.0029,-0.0215,0.0097,1.0079,0,0)}83.146%{transform:matrix(1.0029,-0.0215,0.0097,1.0079,0,0)}84.27%{transform:matrix(1.0029,-0.0215,0.0097,1.0079,0,0)}85.393%{transform:matrix(1.0029,-0.0186,0.0097,1.0175,0,0)}86.517%{transform:matrix(1.0029,-0.0186,0.0097,1.0175,0,0)}87.64%{transform:matrix(1.0029,-0.0186,0.0097,1.0175,0,0)}88.764%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}89.888%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}91.011%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}92.135%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}93.258%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}94.382%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}95.506%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}96.629%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}97.753%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}98.876%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}100%{transform:matrix(1.0029,-0.0293,0.0097,1.0215,0,0)}}
+@keyframes eyeWander-angry-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(0.9954,0,0.0088,1,0,0)}10.112%{transform:matrix(0.9954,0,0.0088,1,0,0)}11.236%{transform:matrix(0.9954,0,0.0088,1,0,0)}12.36%{transform:matrix(0.9954,0,0.0088,1,0,0)}13.483%{transform:matrix(0.9954,0,0.0088,1,0,0)}14.607%{transform:matrix(0.9954,0,0.0088,1,0,0)}15.73%{transform:matrix(0.9954,0,0.0088,1,0,0)}16.854%{transform:matrix(0.9954,0,0.0088,1,0,0)}17.978%{transform:matrix(0.9954,0,0.0088,1,0,0)}19.101%{transform:matrix(0.9954,0,0.0088,1,0,0)}20.225%{transform:matrix(0.9954,0,0.0088,1,0,0)}21.348%{transform:matrix(0.9954,0,0.0088,1,0,0)}22.472%{transform:matrix(0.9954,0,0.0088,1,0,0)}23.596%{transform:matrix(0.9954,0,0.0088,1,0,0)}24.719%{transform:matrix(0.9954,0,0.0088,1,0,0)}25.843%{transform:matrix(0.9954,0,0.0088,1,0,0)}26.966%{transform:matrix(0.9954,0,0.0088,1,0,0)}28.09%{transform:matrix(0.9954,0,0.0088,1,0,0)}29.213%{transform:matrix(0.9954,0,0.0088,1,0,0)}30.337%{transform:matrix(0.9954,0,0.0088,1,0,0)}31.461%{transform:matrix(0.9954,0,0.0088,1,0,0)}32.584%{transform:matrix(0.9954,0,0.0088,1,0,0)}33.708%{transform:matrix(0.9954,0,0.0088,1,0,0)}34.831%{transform:matrix(0.9954,0,0.0088,1,0,0)}35.955%{transform:matrix(0.9954,0,0.0088,1,0,0)}37.079%{transform:matrix(0.9954,0,0.0088,1,0,0)}38.202%{transform:matrix(0.9954,0,0.0088,1,0,0)}39.326%{transform:matrix(0.9954,0,0.0088,1,0,0)}40.449%{transform:matrix(0.9954,0,0.0088,1,0,0)}41.573%{transform:matrix(0.9954,0,0.0088,1,0,0)}42.697%{transform:matrix(0.9863,0,0.0039,1,0,0)}43.82%{transform:matrix(0.9863,0,0.0039,1,0,0)}44.944%{transform:matrix(0.9863,0,0.0039,1,0,0)}46.067%{transform:matrix(0.9863,0,0.0039,1,0,0)}47.191%{transform:matrix(0.9863,0,0.0039,1,0,0)}48.315%{transform:matrix(0.9863,0.0035,0.0039,0.6155,0,0)}49.438%{transform:matrix(0.9863,-0.0021,0.0039,0.2262,0,0)}50.562%{transform:matrix(0.9863,0.0024,0.0039,0.2399,0,0)}51.685%{transform:matrix(0.9863,-0.0005,0.0039,0.5565,0,0)}52.809%{transform:matrix(0.9863,0.0057,0.0039,0.8781,0,0)}53.933%{transform:matrix(0.9863,0,0.0039,1,0,0)}55.056%{transform:matrix(0.9863,0,0.0039,1,0,0)}56.18%{transform:matrix(0.9863,0,0.0039,1,0,0)}57.303%{transform:matrix(0.9863,0,0.0039,1,0,0)}58.427%{transform:matrix(0.9863,0,0.0039,1,0,0)}59.551%{transform:matrix(0.9863,0,0.0039,1,0,0)}60.674%{transform:matrix(0.9863,0,0.0039,1,0,0)}61.798%{transform:matrix(0.9863,0,0.0039,1,0,0)}62.921%{transform:matrix(0.9863,0,0.0039,1,0,0)}64.045%{transform:matrix(0.9863,0,0.0039,1,0,0)}65.169%{transform:matrix(0.9863,0,0.0039,1,0,0)}66.292%{transform:matrix(0.9863,0,0.0039,1,0,0)}67.416%{transform:matrix(0.9863,0,0.0039,1,0,0)}68.539%{transform:matrix(0.9863,0,0.0039,1,0,0)}69.663%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}70.787%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}71.91%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}73.034%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}74.157%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}75.281%{transform:matrix(0.9863,0.009,0.0039,1.0049,0,0)}76.404%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}77.528%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}78.652%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}79.775%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}80.899%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}82.022%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}83.146%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}84.27%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}85.393%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}86.517%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}87.64%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}88.764%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}89.888%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}91.011%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}92.135%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}93.258%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}94.382%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}95.506%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}96.629%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}97.753%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}98.876%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}100%{transform:matrix(0.9954,0.009,0.0088,1.0049,0,0)}}
+@keyframes eyeWander-angry-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1.005,0,0.0087,1,0,0)}2.247%{transform:matrix(1.005,0,0.0087,1,0,0)}3.371%{transform:matrix(1.005,0,0.0087,1,0,0)}4.494%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}5.618%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}6.742%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}7.865%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}8.989%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}10.112%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}11.236%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}12.36%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}13.483%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}14.607%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}15.73%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}16.854%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}17.978%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}19.101%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}20.225%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}21.348%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}22.472%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}23.596%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}24.719%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}25.843%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}26.966%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}28.09%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}29.213%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}30.337%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}31.461%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}32.584%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}33.708%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}34.831%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}35.955%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}37.079%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}38.202%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}39.326%{transform:matrix(1.005,-0.0097,0.0087,1.0052,0,0)}40.449%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}41.573%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}42.697%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}43.82%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}44.944%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}46.067%{transform:matrix(1.0147,-0.0097,0.0035,1.0052,0,0)}47.191%{transform:matrix(1.0147,-0.0147,0.0035,0.9965,0,0)}48.315%{transform:matrix(1.0147,-0.0037,0.0035,0.6156,0,0)}49.438%{transform:matrix(1.0147,0.0022,0.0035,0.2261,0,0)}50.562%{transform:matrix(1.0147,-0.0025,0.0035,0.24,0,0)}51.685%{transform:matrix(1.0147,-0.0092,0.0035,0.5617,0,0)}52.809%{transform:matrix(1.0147,-0.0207,0.0035,0.8747,0,0)}53.933%{transform:matrix(1.0147,-0.0147,0.0035,0.9965,0,0)}55.056%{transform:matrix(1.0147,-0.0147,0.0035,0.9965,0,0)}56.18%{transform:matrix(1.0147,-0.0147,0.0035,0.9965,0,0)}57.303%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}58.427%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}59.551%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}60.674%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}61.798%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}62.921%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}64.045%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}65.169%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}66.292%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}67.416%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}68.539%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}69.663%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}70.787%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}71.91%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}73.034%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}74.157%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}75.281%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}76.404%{transform:matrix(1.0147,-0.0244,0.0035,1.0017,0,0)}77.528%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}78.652%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}79.775%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}80.899%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}82.022%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}83.146%{transform:matrix(1.005,-0.0244,0.0087,1.0017,0,0)}84.27%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}85.393%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}86.517%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}87.64%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}88.764%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}89.888%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}91.011%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}92.135%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}93.258%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}94.382%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}95.506%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}96.629%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}97.753%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}98.876%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}100%{transform:matrix(1.005,-0.0341,0.0087,1.0068,0,0)}}
+@keyframes eyeWander-sad-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1.0043,0,0.0091,1,0,0)}3.371%{transform:matrix(1.0043,0,0.0091,1,0,0)}4.494%{transform:matrix(1.0043,0,0.0091,1,0,0)}5.618%{transform:matrix(1.0043,0,0.0091,1,0,0)}6.742%{transform:matrix(1.0043,0,0.0091,1,0,0)}7.865%{transform:matrix(1.0043,0,0.0091,1,0,0)}8.989%{transform:matrix(1.0043,0,0.0091,1,0,0)}10.112%{transform:matrix(1.0043,0,0.0091,1,0,0)}11.236%{transform:matrix(1.0043,0,0.0091,1,0,0)}12.36%{transform:matrix(1.0043,0,0.0091,1,0,0)}13.483%{transform:matrix(1.0043,0,0.0091,1,0,0)}14.607%{transform:matrix(1.0043,0,0.0091,1,0,0)}15.73%{transform:matrix(1.0043,0,0.0091,1,0,0)}16.854%{transform:matrix(0.9951,0,0.0136,1,0,0)}17.978%{transform:matrix(0.9951,0,0.0136,1,0,0)}19.101%{transform:matrix(0.9951,0,0.0136,1,0,0)}20.225%{transform:matrix(0.9951,0,0.0136,1,0,0)}21.348%{transform:matrix(0.9951,0,0.0136,1,0,0)}22.472%{transform:matrix(0.9951,0,0.0136,1,0,0)}23.596%{transform:matrix(0.9951,0,0.0136,1,0,0)}24.719%{transform:matrix(0.9951,0,0.0136,1,0,0)}25.843%{transform:matrix(0.9951,0,0.0136,1,0,0)}26.966%{transform:matrix(0.9951,0,0.0136,1,0,0)}28.09%{transform:matrix(0.9951,0,0.0136,1,0,0)}29.213%{transform:matrix(0.9951,0,0.0136,1,0,0)}30.337%{transform:matrix(0.9951,0,0.0136,1,0,0)}31.461%{transform:matrix(0.9951,0,0.0136,1,0,0)}32.584%{transform:matrix(0.9951,0,0.0136,1,0,0)}33.708%{transform:matrix(0.9951,0,0.0136,1,0,0)}34.831%{transform:matrix(0.9951,0,0.0136,1,0,0)}35.955%{transform:matrix(0.9951,0,0.0136,1,0,0)}37.079%{transform:matrix(0.9951,0,0.0136,1,0,0)}38.202%{transform:matrix(0.9951,0,0.0136,1,0,0)}39.326%{transform:matrix(0.9951,0,0.0136,1,0,0)}40.449%{transform:matrix(0.9951,0,0.0136,1,0,0)}41.573%{transform:matrix(0.9951,0,0.0136,1,0,0)}42.697%{transform:matrix(0.9951,0,0.0136,1,0,0)}43.82%{transform:matrix(0.9951,0,0.0136,1,0,0)}44.944%{transform:matrix(0.9951,0,0.0136,1,0,0)}46.067%{transform:matrix(0.9951,0,0.0136,1,0,0)}47.191%{transform:matrix(0.9951,0,0.0136,1,0,0)}48.315%{transform:matrix(0.9951,-0.0048,0.0136,0.6091,0,0)}49.438%{transform:matrix(0.9951,0.004,0.0136,0.2227,0,0)}50.562%{transform:matrix(0.9951,-0.0008,0.0136,0.2364,0,0)}51.685%{transform:matrix(0.9951,0.0011,0.0136,0.55,0,0)}52.809%{transform:matrix(0.9951,0.0074,0.0136,0.8727,0,0)}53.933%{transform:matrix(0.9951,0,0.0136,1,0,0)}55.056%{transform:matrix(0.9951,0,0.0136,1,0,0)}56.18%{transform:matrix(0.9951,0,0.0136,1,0,0)}57.303%{transform:matrix(0.9951,0,0.0136,1,0,0)}58.427%{transform:matrix(0.9951,0,0.0136,1,0,0)}59.551%{transform:matrix(0.986,0.0092,0.0182,0.9955,0,0)}60.674%{transform:matrix(0.986,0.0092,0.0182,0.9955,0,0)}61.798%{transform:matrix(0.986,0.0092,0.0182,0.9955,0,0)}62.921%{transform:matrix(0.986,0.0092,0.0182,0.9955,0,0)}64.045%{transform:matrix(0.986,0.0092,0.0182,0.9955,0,0)}65.169%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}66.292%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}67.416%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}68.539%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}69.663%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}70.787%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}71.91%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}73.034%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}74.157%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}75.281%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}76.404%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}77.528%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}78.652%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}79.775%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}80.899%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}82.022%{transform:matrix(0.9951,0.0092,0.0136,0.9955,0,0)}83.146%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}84.27%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}85.393%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}86.517%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}87.64%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}88.764%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}89.888%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}91.011%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}92.135%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}93.258%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}94.382%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}95.506%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}96.629%{transform:matrix(1.0043,0.0049,0.0091,0.9864,0,0)}97.753%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}98.876%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}100%{transform:matrix(0.9951,0.0049,0.0136,0.9864,0,0)}}
+@keyframes eyeWander-sad-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1.0098,0,0.005,1,0,0)}19.101%{transform:matrix(1.0098,0,0.005,1,0,0)}20.225%{transform:matrix(1.0098,0,0.005,1,0,0)}21.348%{transform:matrix(1.0098,0,0.005,1,0,0)}22.472%{transform:matrix(1.0098,0,0.005,1,0,0)}23.596%{transform:matrix(1.0098,0,0.005,1,0,0)}24.719%{transform:matrix(1.0098,0,0.005,1,0,0)}25.843%{transform:matrix(1.0098,0,0.005,1,0,0)}26.966%{transform:matrix(1.0098,0,0.005,1,0,0)}28.09%{transform:matrix(1.0098,0,0.005,1,0,0)}29.213%{transform:matrix(1.0098,0,0.005,1,0,0)}30.337%{transform:matrix(1.0098,0,0.005,1,0,0)}31.461%{transform:matrix(1.0098,0,0.005,1,0,0)}32.584%{transform:matrix(1.0098,0,0.005,1,0,0)}33.708%{transform:matrix(1.0098,0,0.005,1,0,0)}34.831%{transform:matrix(1.0098,0,0.005,1,0,0)}35.955%{transform:matrix(1.0098,0,0.005,1,0,0)}37.079%{transform:matrix(1.0098,0,0.005,1,0,0)}38.202%{transform:matrix(1.0098,0,0.005,1,0,0)}39.326%{transform:matrix(1.0098,0,0.005,1,0,0)}40.449%{transform:matrix(1.0098,0,0.005,1,0,0)}41.573%{transform:matrix(1.0098,0,0.005,1,0,0)}42.697%{transform:matrix(1.0098,0,0.005,1,0,0)}43.82%{transform:matrix(1.0098,0,0.005,1,0,0)}44.944%{transform:matrix(1.0098,0,0.005,1,0,0)}46.067%{transform:matrix(1.0098,0,0.005,1,0,0)}47.191%{transform:matrix(1.0098,0,0.005,1,0,0)}48.315%{transform:matrix(1.0098,-0.0033,0.005,0.6163,0,0)}49.438%{transform:matrix(1.0197,-0.0021,0.0099,0.2237,0,0)}50.562%{transform:matrix(1.0197,0.0032,0.0099,0.2376,0,0)}51.685%{transform:matrix(1.0197,-0.0003,0.0099,0.5616,0,0)}52.809%{transform:matrix(1.0197,-0.0092,0.0099,0.8718,0,0)}53.933%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}55.056%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}56.18%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}57.303%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}58.427%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}59.551%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}60.674%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}61.798%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}62.921%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}64.045%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}65.169%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}66.292%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}67.416%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}68.539%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}69.663%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}70.787%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}71.91%{transform:matrix(1.0197,-0.0098,0.0099,0.995,0,0)}73.034%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}74.157%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}75.281%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}76.404%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}77.528%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}78.652%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}79.775%{transform:matrix(1.0098,-0.0098,0.005,0.995,0,0)}80.899%{transform:matrix(1.0098,-0.0197,0.005,0.9901,0,0)}82.022%{transform:matrix(1.0098,-0.0197,0.005,0.9901,0,0)}83.146%{transform:matrix(1.0098,-0.0197,0.005,0.9901,0,0)}84.27%{transform:matrix(1.0098,-0.0197,0.005,0.9901,0,0)}85.393%{transform:matrix(1,-0.0197,0,0.9901,0,0)}86.517%{transform:matrix(1,-0.0197,0,0.9901,0,0)}87.64%{transform:matrix(1,-0.0197,0,0.9901,0,0)}88.764%{transform:matrix(1,-0.0197,0,0.9901,0,0)}89.888%{transform:matrix(1,-0.0197,0,0.9901,0,0)}91.011%{transform:matrix(1,-0.0197,0,0.9901,0,0)}92.135%{transform:matrix(1,-0.0197,0,0.9901,0,0)}93.258%{transform:matrix(1,-0.0197,0,0.9901,0,0)}94.382%{transform:matrix(1,-0.0197,0,0.9901,0,0)}95.506%{transform:matrix(1,-0.0197,0,0.9901,0,0)}96.629%{transform:matrix(1,-0.0197,0,0.9901,0,0)}97.753%{transform:matrix(1,-0.0197,0,0.9901,0,0)}98.876%{transform:matrix(1,-0.0295,0,0.9851,0,0)}100%{transform:matrix(1,-0.0295,0,0.9851,0,0)}}
+@keyframes eyeWander-scared-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(0.9988,0,0.0105,1,0,0)}8.989%{transform:matrix(0.9988,0,0.0105,1,0,0)}10.112%{transform:matrix(0.9988,0,0.0105,1,0,0)}11.236%{transform:matrix(0.9988,0,0.0105,1,0,0)}12.36%{transform:matrix(0.9988,0,0.0105,1,0,0)}13.483%{transform:matrix(0.9988,0,0.0105,1,0,0)}14.607%{transform:matrix(0.9988,0,0.0105,1,0,0)}15.73%{transform:matrix(0.9988,0,0.0105,1,0,0)}16.854%{transform:matrix(0.9988,0,0.0105,1,0,0)}17.978%{transform:matrix(0.9988,0,0.0105,1,0,0)}19.101%{transform:matrix(0.9988,0,0.0105,1,0,0)}20.225%{transform:matrix(0.9988,0,0.0105,1,0,0)}21.348%{transform:matrix(0.9988,0,0.0105,1,0,0)}22.472%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}23.596%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}24.719%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}25.843%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}26.966%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}28.09%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}29.213%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}30.337%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}31.461%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}32.584%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}33.708%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}34.831%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}35.955%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}37.079%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}38.202%{transform:matrix(0.9988,-0.0104,0.0105,0.9997,0,0)}39.326%{transform:matrix(0.9976,-0.0104,0.021,0.9997,0,0)}40.449%{transform:matrix(0.9976,-0.0104,0.021,0.9997,0,0)}41.573%{transform:matrix(0.9976,-0.0104,0.021,0.9997,0,0)}42.697%{transform:matrix(0.9976,0,0.021,1,0,0)}43.82%{transform:matrix(0.9976,0,0.021,1,0,0)}44.944%{transform:matrix(0.9976,0,0.021,1,0,0)}46.067%{transform:matrix(0.9976,0,0.021,1,0,0)}47.191%{transform:matrix(0.9872,0,0.0206,1,0,0)}48.315%{transform:matrix(0.9872,-0.0074,0.0206,0.6103,0,0)}49.438%{transform:matrix(0.9872,-0.0045,0.0206,0.2209,0,0)}50.562%{transform:matrix(0.9872,0.0035,0.0206,0.2422,0,0)}51.685%{transform:matrix(0.9872,-0.0014,0.0206,0.5578,0,0)}52.809%{transform:matrix(0.9872,-0.0063,0.0206,0.8735,0,0)}53.933%{transform:matrix(0.9872,0,0.0206,1,0,0)}55.056%{transform:matrix(0.9872,0,0.0206,1,0,0)}56.18%{transform:matrix(0.9872,0,0.0206,1,0,0)}57.303%{transform:matrix(0.9872,0,0.0206,1,0,0)}58.427%{transform:matrix(0.9872,0,0.0206,1,0,0)}59.551%{transform:matrix(0.9872,0,0.0206,1,0,0)}60.674%{transform:matrix(0.9872,0,0.0206,1,0,0)}61.798%{transform:matrix(0.9872,0,0.0206,1,0,0)}62.921%{transform:matrix(0.9872,0,0.0206,1,0,0)}64.045%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}65.169%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}66.292%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}67.416%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}68.539%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}69.663%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}70.787%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}71.91%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}73.034%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}74.157%{transform:matrix(0.9872,0.0012,0.0206,0.9895,0,0)}75.281%{transform:matrix(0.9976,0.0012,0.021,0.9895,0,0)}76.404%{transform:matrix(0.9976,0.0012,0.021,0.9895,0,0)}77.528%{transform:matrix(0.9976,0.0012,0.021,0.9895,0,0)}78.652%{transform:matrix(0.9976,0.0012,0.021,0.9895,0,0)}79.775%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}80.899%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}82.022%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}83.146%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}84.27%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}85.393%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}86.517%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}87.64%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}88.764%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}89.888%{transform:matrix(0.9988,0.0012,0.0105,0.9895,0,0)}91.011%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}92.135%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}93.258%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}94.382%{transform:matrix(0.9988,0.0128,0.0105,0.9794,0,0)}95.506%{transform:matrix(0.9988,0.0128,0.0105,0.9794,0,0)}96.629%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}97.753%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}98.876%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}100%{transform:matrix(0.9988,0.0024,0.0105,0.979,0,0)}}
+@keyframes eyeWander-scared-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1.0013,0,0.0106,1,0,0)}8.989%{transform:matrix(1.0013,0,0.0106,1,0,0)}10.112%{transform:matrix(1.0124,0,0.0109,1,0,0)}11.236%{transform:matrix(1.0124,0,0.0109,1,0,0)}12.36%{transform:matrix(1.0124,0,0.0109,1,0,0)}13.483%{transform:matrix(1.0124,0,0.0109,1,0,0)}14.607%{transform:matrix(1.0124,0,0.0109,1,0,0)}15.73%{transform:matrix(1.0124,0,0.0109,1,0,0)}16.854%{transform:matrix(1.0124,0,0.0109,1,0,0)}17.978%{transform:matrix(1.0124,0,0.0109,1,0,0)}19.101%{transform:matrix(1.0124,0,0.0109,1,0,0)}20.225%{transform:matrix(1.0124,0,0.0109,1,0,0)}21.348%{transform:matrix(1.0124,0,0.0109,1,0,0)}22.472%{transform:matrix(1.0124,0,0.0109,1,0,0)}23.596%{transform:matrix(1.0124,0,0.0109,1,0,0)}24.719%{transform:matrix(1.0124,0,0.0109,1,0,0)}25.843%{transform:matrix(1.0124,0,0.0109,1,0,0)}26.966%{transform:matrix(1.0124,0,0.0109,1,0,0)}28.09%{transform:matrix(1.0124,0,0.0109,1,0,0)}29.213%{transform:matrix(1.0124,0,0.0109,1,0,0)}30.337%{transform:matrix(1.0124,0,0.0109,1,0,0)}31.461%{transform:matrix(1.0124,0,0.0109,1,0,0)}32.584%{transform:matrix(1.0124,0,0.0109,1,0,0)}33.708%{transform:matrix(1.0124,0,0.0109,1,0,0)}34.831%{transform:matrix(1.0124,0,0.0109,1,0,0)}35.955%{transform:matrix(1.0124,0,0.0109,1,0,0)}37.079%{transform:matrix(1.0124,0,0.0109,1,0,0)}38.202%{transform:matrix(1.0124,0,0.0109,1,0,0)}39.326%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}40.449%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}41.573%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}42.697%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}43.82%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}44.944%{transform:matrix(1.0137,-0.0112,0.0215,0.9996,0,0)}46.067%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}47.191%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}48.315%{transform:matrix(1.0249,-0.0032,0.0218,0.6104,0,0)}49.438%{transform:matrix(1.0249,-0.0063,0.0218,0.2209,0,0)}50.562%{transform:matrix(1.0249,-0.0038,0.0218,0.242,0,0)}51.685%{transform:matrix(1.0249,-0.0096,0.0218,0.5576,0,0)}52.809%{transform:matrix(1.0249,-0.0043,0.0218,0.8735,0,0)}53.933%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}55.056%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}56.18%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}57.303%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}58.427%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}59.551%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}60.674%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}61.798%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}62.921%{transform:matrix(1.0249,-0.0112,0.0218,0.9996,0,0)}64.045%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}65.169%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}66.292%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}67.416%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}68.539%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}69.663%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}70.787%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}71.91%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}73.034%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}74.157%{transform:matrix(1.0249,-0.0124,0.0218,0.9891,0,0)}75.281%{transform:matrix(1.0137,-0.0236,0.0215,0.9887,0,0)}76.404%{transform:matrix(1.0137,-0.0236,0.0215,0.9887,0,0)}77.528%{transform:matrix(1.0137,-0.0236,0.0215,0.9887,0,0)}78.652%{transform:matrix(1.0137,-0.0236,0.0215,0.9887,0,0)}79.775%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}80.899%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}82.022%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}83.146%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}84.27%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}85.393%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}86.517%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}87.64%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}88.764%{transform:matrix(1.0124,-0.0236,0.0109,0.9887,0,0)}89.888%{transform:matrix(1.0013,-0.0236,0.0106,0.9887,0,0)}91.011%{transform:matrix(1.0013,-0.0249,0.0106,0.9782,0,0)}92.135%{transform:matrix(1.0013,-0.0249,0.0106,0.9782,0,0)}93.258%{transform:matrix(1.0013,-0.036,0.0106,0.9778,0,0)}94.382%{transform:matrix(1.0013,-0.036,0.0106,0.9778,0,0)}95.506%{transform:matrix(1.0013,-0.036,0.0106,0.9778,0,0)}96.629%{transform:matrix(1.0013,-0.036,0.0106,0.9778,0,0)}97.753%{transform:matrix(1.0124,-0.036,0.0109,0.9778,0,0)}98.876%{transform:matrix(1.0124,-0.036,0.0109,0.9778,0,0)}100%{transform:matrix(1.0124,-0.036,0.0109,0.9778,0,0)}}
+@keyframes eyeWander-suspicious-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,0,0,1,0,0)}29.213%{transform:matrix(1,0,0,1,0,0)}30.337%{transform:matrix(1,0,0,1,0,0)}31.461%{transform:matrix(1,0,0,1,0,0)}32.584%{transform:matrix(1,0,0,1,0,0)}33.708%{transform:matrix(1,0,0,1,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,0,0,1,0,0)}40.449%{transform:matrix(1,0,0,1,0,0)}41.573%{transform:matrix(1,0.0014,0,1.01,0,0)}42.697%{transform:matrix(1,0.0014,0,1.01,0,0)}43.82%{transform:matrix(1,0.0014,0,1.01,0,0)}44.944%{transform:matrix(1,0.0014,0,1.01,0,0)}46.067%{transform:matrix(1,0.0014,0,1.01,0,0)}47.191%{transform:matrix(1,0.0014,0,1.01,0,0)}48.315%{transform:matrix(1,-0.0042,0,0.6129,0,0)}49.438%{transform:matrix(1,0.0014,0,0.2243,0,0)}50.562%{transform:matrix(1,0.0042,0,0.2443,0,0)}51.685%{transform:matrix(1,-0.0014,0,0.5614,0,0)}52.809%{transform:matrix(1,0.0028,0,0.8771,0,0)}53.933%{transform:matrix(1,0.0014,0,1.01,0,0)}55.056%{transform:matrix(1,0.0014,0,1.01,0,0)}56.18%{transform:matrix(1,0.0014,0,1.01,0,0)}57.303%{transform:matrix(1,0.0014,0,1.01,0,0)}58.427%{transform:matrix(1,0.0014,0,1.01,0,0)}59.551%{transform:matrix(1,0.0014,0,1.01,0,0)}60.674%{transform:matrix(1,0.0014,0,1.01,0,0)}61.798%{transform:matrix(1,0.0014,0,1.01,0,0)}62.921%{transform:matrix(1,0.0014,0,1.01,0,0)}64.045%{transform:matrix(1,0.0014,0,1.01,0,0)}65.169%{transform:matrix(1,0.0014,0,1.01,0,0)}66.292%{transform:matrix(1,0.0014,0,1.01,0,0)}67.416%{transform:matrix(1,0.0014,0,1.01,0,0)}68.539%{transform:matrix(1,0.0014,0,1.01,0,0)}69.663%{transform:matrix(1,0.0014,0,1.01,0,0)}70.787%{transform:matrix(1,0.0014,0,1.01,0,0)}71.91%{transform:matrix(1,0.0014,0,1.01,0,0)}73.034%{transform:matrix(1,0.0014,0,1.01,0,0)}74.157%{transform:matrix(1,0.0014,0,1.01,0,0)}75.281%{transform:matrix(1,0.0014,0,1.01,0,0)}76.404%{transform:matrix(1,0.0014,0,1.01,0,0)}77.528%{transform:matrix(1,0.0014,0,1.01,0,0)}78.652%{transform:matrix(1,0.0014,0,1.01,0,0)}79.775%{transform:matrix(1,0.0014,0,1.01,0,0)}80.899%{transform:matrix(1,0.0014,0,1.01,0,0)}82.022%{transform:matrix(1,0.0014,0,1.01,0,0)}83.146%{transform:matrix(1,0.0014,0,1.01,0,0)}84.27%{transform:matrix(1,0.0014,0,1.01,0,0)}85.393%{transform:matrix(1,0.0014,0,1.01,0,0)}86.517%{transform:matrix(1,0.0014,0,1.01,0,0)}87.64%{transform:matrix(1,0.0014,0,1.01,0,0)}88.764%{transform:matrix(1,0.0014,0,1.01,0,0)}89.888%{transform:matrix(1,0.0014,0,1.01,0,0)}91.011%{transform:matrix(0.9986,0.0014,-0.01,1.01,0,0)}92.135%{transform:matrix(0.9986,0.0014,-0.01,1.01,0,0)}93.258%{transform:matrix(0.9986,0.0014,-0.01,1.01,0,0)}94.382%{transform:matrix(0.9986,0.0014,-0.01,1.01,0,0)}95.506%{transform:matrix(0.9986,0.0014,-0.01,1.01,0,0)}96.629%{transform:matrix(1,0.0014,0,1.01,0,0)}97.753%{transform:matrix(1,0.0014,0,1.01,0,0)}98.876%{transform:matrix(1,0.0014,0,1.01,0,0)}100%{transform:matrix(1,0.0014,0,1.01,0,0)}}
+@keyframes eyeWander-suspicious-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,-0.0116,0,1.0017,0,0)}20.225%{transform:matrix(1,-0.0116,0,1.0017,0,0)}21.348%{transform:matrix(1,-0.0116,0,1.0017,0,0)}22.472%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}23.596%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}24.719%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}25.843%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}26.966%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}28.09%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}29.213%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}30.337%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}31.461%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}32.584%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}33.708%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}34.831%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}35.955%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}37.079%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}38.202%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}39.326%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}40.449%{transform:matrix(1.0116,-0.0116,-0.0017,1.0017,0,0)}41.573%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}42.697%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}43.82%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}44.944%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}46.067%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}47.191%{transform:matrix(1.0116,-0.0109,-0.0017,1.0118,0,0)}48.315%{transform:matrix(1.0116,-0.0038,-0.0017,0.6128,0,0)}49.438%{transform:matrix(1.0116,-0.0076,-0.0017,0.2256,0,0)}50.562%{transform:matrix(1.0233,-0.0062,-0.0033,0.2458,0,0)}51.685%{transform:matrix(1.0233,-0.0074,-0.0033,0.5623,0,0)}52.809%{transform:matrix(1.0233,-0.0086,-0.0033,0.8788,0,0)}53.933%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}55.056%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}56.18%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}57.303%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}58.427%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}59.551%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}60.674%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}61.798%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}62.921%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}64.045%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}65.169%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}66.292%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}67.416%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}68.539%{transform:matrix(1.0233,-0.0109,-0.0033,1.0118,0,0)}69.663%{transform:matrix(1.0233,-0.0226,-0.0033,1.0134,0,0)}70.787%{transform:matrix(1.0233,-0.0226,-0.0033,1.0134,0,0)}71.91%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}73.034%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}74.157%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}75.281%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}76.404%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}77.528%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}78.652%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}79.775%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}80.899%{transform:matrix(1.0116,-0.0226,-0.0017,1.0134,0,0)}82.022%{transform:matrix(1,-0.0226,0,1.0134,0,0)}83.146%{transform:matrix(1,-0.0226,0,1.0134,0,0)}84.27%{transform:matrix(1,-0.0226,0,1.0134,0,0)}85.393%{transform:matrix(1,-0.0226,0,1.0134,0,0)}86.517%{transform:matrix(1,-0.0226,0,1.0134,0,0)}87.64%{transform:matrix(1,-0.0226,0,1.0134,0,0)}88.764%{transform:matrix(1,-0.0226,0,1.0134,0,0)}89.888%{transform:matrix(1,-0.0342,0,1.0151,0,0)}91.011%{transform:matrix(0.9993,-0.0342,-0.0101,1.0151,0,0)}92.135%{transform:matrix(0.9993,-0.0342,-0.0101,1.0151,0,0)}93.258%{transform:matrix(0.9993,-0.0342,-0.0101,1.0151,0,0)}94.382%{transform:matrix(0.9993,-0.0342,-0.0101,1.0151,0,0)}95.506%{transform:matrix(0.9993,-0.0342,-0.0101,1.0151,0,0)}96.629%{transform:matrix(1,-0.0342,0,1.0151,0,0)}97.753%{transform:matrix(1,-0.0342,0,1.0151,0,0)}98.876%{transform:matrix(1,-0.0342,0,1.0151,0,0)}100%{transform:matrix(1,-0.0342,0,1.0151,0,0)}}
+@keyframes eyeWander-confused-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,-0.011,0,1.0015,0,0)}20.225%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}21.348%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}22.472%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}23.596%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}24.719%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}25.843%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}26.966%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}28.09%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}29.213%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}30.337%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}31.461%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}32.584%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}33.708%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}34.831%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}35.955%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}37.079%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}38.202%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}39.326%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}40.449%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}41.573%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}42.697%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}43.82%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}44.944%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}46.067%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}47.191%{transform:matrix(0.989,-0.011,0.0015,1.0015,0,0)}48.315%{transform:matrix(0.989,-0.0069,0.0015,0.6195,0,0)}49.438%{transform:matrix(0.9779,-0.0051,0.003,0.2275,0,0)}50.562%{transform:matrix(0.9779,-0.0028,0.003,0.2375,0,0)}51.685%{transform:matrix(0.9779,0.0015,0.003,0.5565,0,0)}52.809%{transform:matrix(0.9779,-0.0052,0.003,0.877,0,0)}53.933%{transform:matrix(0.9779,-0.011,0.003,1.0015,0,0)}55.056%{transform:matrix(0.9779,0,0.003,1,0,0)}56.18%{transform:matrix(0.9779,0,0.003,1,0,0)}57.303%{transform:matrix(0.9779,0,0.003,1,0,0)}58.427%{transform:matrix(0.9779,0,0.003,1,0,0)}59.551%{transform:matrix(0.9779,0,0.003,1,0,0)}60.674%{transform:matrix(0.9779,0,0.003,1,0,0)}61.798%{transform:matrix(0.9779,0,0.003,1,0,0)}62.921%{transform:matrix(0.9779,0,0.003,1,0,0)}64.045%{transform:matrix(0.9779,0,0.003,1,0,0)}65.169%{transform:matrix(0.9779,0,0.003,1,0,0)}66.292%{transform:matrix(0.9779,0,0.003,1,0,0)}67.416%{transform:matrix(0.9779,0,0.003,1,0,0)}68.539%{transform:matrix(0.9779,0,0.003,1,0,0)}69.663%{transform:matrix(0.9779,0,0.003,1,0,0)}70.787%{transform:matrix(0.9779,0,0.003,1,0,0)}71.91%{transform:matrix(0.9779,0,0.003,1,0,0)}73.034%{transform:matrix(0.9779,0,0.003,1,0,0)}74.157%{transform:matrix(0.989,0,0.0015,1,0,0)}75.281%{transform:matrix(0.989,0,0.0015,1,0,0)}76.404%{transform:matrix(0.9912,0,0.0115,1,0,0)}77.528%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}78.652%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}79.775%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}80.899%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}82.022%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}83.146%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}84.27%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}85.393%{transform:matrix(0.9912,0.0023,0.0115,1.01,0,0)}86.517%{transform:matrix(1.0023,0.0023,0.01,1.01,0,0)}87.64%{transform:matrix(1.0023,0.0023,0.01,1.01,0,0)}88.764%{transform:matrix(1.0023,0.0023,0.01,1.01,0,0)}89.888%{transform:matrix(1.0023,0.0023,0.01,1.01,0,0)}91.011%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}92.135%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}93.258%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}94.382%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}95.506%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}96.629%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}97.753%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}98.876%{transform:matrix(1.0045,0.0023,0.02,1.01,0,0)}100%{transform:matrix(0.9935,0.0023,0.0215,1.01,0,0)}}
+@keyframes eyeWander-confused-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(0.9961,0,0.0092,1,0,0)}8.989%{transform:matrix(0.9961,0,0.0092,1,0,0)}10.112%{transform:matrix(0.9961,0,0.0092,1,0,0)}11.236%{transform:matrix(0.9961,0,0.0092,1,0,0)}12.36%{transform:matrix(0.9961,0,0.0092,1,0,0)}13.483%{transform:matrix(0.9961,0,0.0092,1,0,0)}14.607%{transform:matrix(0.9961,0,0.0092,1,0,0)}15.73%{transform:matrix(0.9961,0,0.0092,1,0,0)}16.854%{transform:matrix(0.9961,0,0.0092,1,0,0)}17.978%{transform:matrix(0.9961,0,0.0092,1,0,0)}19.101%{transform:matrix(0.9961,0,0.0092,1,0,0)}20.225%{transform:matrix(0.9961,0,0.0092,1,0,0)}21.348%{transform:matrix(0.9961,0,0.0092,1,0,0)}22.472%{transform:matrix(0.9961,0,0.0092,1,0,0)}23.596%{transform:matrix(0.9961,0,0.0092,1,0,0)}24.719%{transform:matrix(0.9961,0,0.0092,1,0,0)}25.843%{transform:matrix(0.9961,0,0.0092,1,0,0)}26.966%{transform:matrix(0.9961,0,0.0092,1,0,0)}28.09%{transform:matrix(0.9961,0,0.0092,1,0,0)}29.213%{transform:matrix(0.9961,0,0.0092,1,0,0)}30.337%{transform:matrix(0.9961,0,0.0092,1,0,0)}31.461%{transform:matrix(0.9961,0,0.0092,1,0,0)}32.584%{transform:matrix(0.9961,0,0.0092,1,0,0)}33.708%{transform:matrix(0.9961,0,0.0092,1,0,0)}34.831%{transform:matrix(0.9961,0,0.0092,1,0,0)}35.955%{transform:matrix(0.9961,0,0.0092,1,0,0)}37.079%{transform:matrix(0.9961,0,0.0092,1,0,0)}38.202%{transform:matrix(0.9961,0,0.0092,1,0,0)}39.326%{transform:matrix(0.9961,0,0.0092,1,0,0)}40.449%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}41.573%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}42.697%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}43.82%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}44.944%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}46.067%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}47.191%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}48.315%{transform:matrix(0.9961,-0.0015,0.0092,0.6189,0,0)}49.438%{transform:matrix(0.9961,0.0009,0.0092,0.2286,0,0)}50.562%{transform:matrix(0.9961,-0.003,0.0092,0.2379,0,0)}51.685%{transform:matrix(0.9961,-0.0057,0.0092,0.5519,0,0)}52.809%{transform:matrix(0.9961,-0.0123,0.0092,0.8752,0,0)}53.933%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}55.056%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}56.18%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}57.303%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}58.427%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}59.551%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}60.674%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}61.798%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}62.921%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}64.045%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}65.169%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}66.292%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}67.416%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}68.539%{transform:matrix(0.9961,-0.0092,0.0092,0.9961,0,0)}69.663%{transform:matrix(0.9961,-0.0131,0.0092,1.0053,0,0)}70.787%{transform:matrix(0.9961,-0.0131,0.0092,1.0053,0,0)}71.91%{transform:matrix(0.9961,-0.0131,0.0092,1.0053,0,0)}73.034%{transform:matrix(0.9961,-0.0131,0.0092,1.0053,0,0)}74.157%{transform:matrix(0.9961,-0.0131,0.0092,1.0053,0,0)}75.281%{transform:matrix(0.9922,-0.0131,0.0184,1.0053,0,0)}76.404%{transform:matrix(0.9922,-0.0131,0.0184,1.0053,0,0)}77.528%{transform:matrix(0.9922,-0.0131,0.0184,1.0053,0,0)}78.652%{transform:matrix(0.9922,-0.0131,0.0184,1.0053,0,0)}79.775%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}80.899%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}82.022%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}83.146%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}84.27%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}85.393%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}86.517%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}87.64%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}88.764%{transform:matrix(0.9922,-0.0223,0.0184,1.0014,0,0)}89.888%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}91.011%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}92.135%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}93.258%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}94.382%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}95.506%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}96.629%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}97.753%{transform:matrix(1.0014,-0.0223,0.0223,1.0014,0,0)}98.876%{transform:matrix(0.9975,-0.0223,0.0315,1.0014,0,0)}100%{transform:matrix(0.9975,-0.0223,0.0315,1.0014,0,0)}}
+@keyframes eyeWander-curious-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,-0.0094,0,1.0035,0,0)}15.73%{transform:matrix(1,-0.0094,0,1.0035,0,0)}16.854%{transform:matrix(1,-0.0094,0,1.0035,0,0)}17.978%{transform:matrix(1,-0.0094,0,1.0035,0,0)}19.101%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}20.225%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}21.348%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}22.472%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}23.596%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}24.719%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}25.843%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}26.966%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}28.09%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}29.213%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}30.337%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}31.461%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}32.584%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}33.708%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}34.831%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}35.955%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}37.079%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}38.202%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}39.326%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}40.449%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}41.573%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}42.697%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}43.82%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}44.944%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}46.067%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}47.191%{transform:matrix(1.0035,-0.0094,0.0096,1.0035,0,0)}48.315%{transform:matrix(1.0035,-0.0029,0.0096,0.6098,0,0)}49.438%{transform:matrix(1.0035,-0.0022,0.0096,0.2291,0,0)}50.562%{transform:matrix(1.0035,0.0012,0.0096,0.2387,0,0)}51.685%{transform:matrix(1.0035,-0.0014,0.0096,0.5549,0,0)}52.809%{transform:matrix(1.0035,-0.0041,0.0096,0.8711,0,0)}53.933%{transform:matrix(1.0035,0,0.0096,1,0,0)}55.056%{transform:matrix(1.0035,0,0.0096,1,0,0)}56.18%{transform:matrix(1.0035,0,0.0096,1,0,0)}57.303%{transform:matrix(1.0035,0,0.0096,1,0,0)}58.427%{transform:matrix(1.0035,0,0.0096,1,0,0)}59.551%{transform:matrix(1.0035,0,0.0096,1,0,0)}60.674%{transform:matrix(1.0035,0,0.0096,1,0,0)}61.798%{transform:matrix(1.0035,0,0.0096,1,0,0)}62.921%{transform:matrix(1.0035,0,0.0096,1,0,0)}64.045%{transform:matrix(1.0035,0,0.0096,1,0,0)}65.169%{transform:matrix(1.0035,0,0.0096,1,0,0)}66.292%{transform:matrix(1.0035,0,0.0096,1,0,0)}67.416%{transform:matrix(1.0035,0,0.0096,1,0,0)}68.539%{transform:matrix(1.0035,0,0.0096,1,0,0)}69.663%{transform:matrix(1.0035,-0.0035,0.0096,0.9904,0,0)}70.787%{transform:matrix(1.0035,-0.0035,0.0096,0.9904,0,0)}71.91%{transform:matrix(1.0035,-0.0035,0.0096,0.9904,0,0)}73.034%{transform:matrix(1.0035,-0.0035,0.0096,0.9904,0,0)}74.157%{transform:matrix(1.0035,-0.0035,0.0096,0.9904,0,0)}75.281%{transform:matrix(1,-0.0035,0,0.9904,0,0)}76.404%{transform:matrix(1,-0.0035,0,0.9904,0,0)}77.528%{transform:matrix(1,-0.0035,0,0.9904,0,0)}78.652%{transform:matrix(1,-0.0035,0,0.9904,0,0)}79.775%{transform:matrix(1,-0.0035,0,0.9904,0,0)}80.899%{transform:matrix(1,-0.0035,0,0.9904,0,0)}82.022%{transform:matrix(1,-0.0035,0,0.9904,0,0)}83.146%{transform:matrix(1,-0.0035,0,0.9904,0,0)}84.27%{transform:matrix(1,-0.0035,0,0.9904,0,0)}85.393%{transform:matrix(1,-0.0035,0,0.9904,0,0)}86.517%{transform:matrix(1,-0.0035,0,0.9904,0,0)}87.64%{transform:matrix(1,-0.0035,0,0.9904,0,0)}88.764%{transform:matrix(1,-0.0035,0,0.9904,0,0)}89.888%{transform:matrix(1,-0.0035,0,0.9904,0,0)}91.011%{transform:matrix(1,-0.0035,0,0.9904,0,0)}92.135%{transform:matrix(1,-0.0035,0,0.9904,0,0)}93.258%{transform:matrix(1,-0.0035,0,0.9904,0,0)}94.382%{transform:matrix(1,-0.0035,0,0.9904,0,0)}95.506%{transform:matrix(1,-0.0035,0,0.9904,0,0)}96.629%{transform:matrix(1,-0.0035,0,0.9904,0,0)}97.753%{transform:matrix(1,-0.0035,0,0.9904,0,0)}98.876%{transform:matrix(1,-0.0035,0,0.9904,0,0)}100%{transform:matrix(1,-0.0035,0,0.9904,0,0)}}
+@keyframes eyeWander-curious-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,-0.0111,0,1.0039,0,0)}19.101%{transform:matrix(1,-0.0111,0,1.0039,0,0)}20.225%{transform:matrix(1,-0.0111,0,1.0039,0,0)}21.348%{transform:matrix(1,-0.0111,0,1.0039,0,0)}22.472%{transform:matrix(1,-0.0111,0,1.0039,0,0)}23.596%{transform:matrix(1,-0.0111,0,1.0039,0,0)}24.719%{transform:matrix(1,-0.0111,0,1.0039,0,0)}25.843%{transform:matrix(1,-0.0111,0,1.0039,0,0)}26.966%{transform:matrix(1,-0.0111,0,1.0039,0,0)}28.09%{transform:matrix(1,-0.0111,0,1.0039,0,0)}29.213%{transform:matrix(1,-0.0111,0,1.0039,0,0)}30.337%{transform:matrix(1,-0.0111,0,1.0039,0,0)}31.461%{transform:matrix(1,-0.0111,0,1.0039,0,0)}32.584%{transform:matrix(1,-0.0111,0,1.0039,0,0)}33.708%{transform:matrix(1,-0.0111,0,1.0039,0,0)}34.831%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}35.955%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}37.079%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}38.202%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}39.326%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}40.449%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}41.573%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}42.697%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}43.82%{transform:matrix(1.0111,-0.0111,-0.0039,1.0039,0,0)}44.944%{transform:matrix(1.016,-0.0111,0.0053,1.0039,0,0)}46.067%{transform:matrix(1.016,-0.0111,0.0053,1.0039,0,0)}47.191%{transform:matrix(1.016,-0.0111,0.0053,1.0039,0,0)}48.315%{transform:matrix(1.016,-0.0085,0.0053,0.6184,0,0)}49.438%{transform:matrix(1.016,-0.006,0.0053,0.2329,0,0)}50.562%{transform:matrix(1.016,-0.001,0.0053,0.2421,0,0)}51.685%{transform:matrix(1.016,-0.0052,0.0053,0.5513,0,0)}52.809%{transform:matrix(1.016,-0.0156,0.0053,0.8736,0,0)}53.933%{transform:matrix(1.016,-0.0111,0.0053,1.0039,0,0)}55.056%{transform:matrix(1.0271,-0.0111,0.0015,1.0039,0,0)}56.18%{transform:matrix(1.0271,-0.0111,0.0015,1.0039,0,0)}57.303%{transform:matrix(1.0271,-0.0111,0.0015,1.0039,0,0)}58.427%{transform:matrix(1.0271,-0.0111,0.0015,1.0039,0,0)}59.551%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}60.674%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}61.798%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}62.921%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}64.045%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}65.169%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}66.292%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}67.416%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}68.539%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}69.663%{transform:matrix(1.0271,-0.016,0.0015,0.9947,0,0)}70.787%{transform:matrix(1.0111,-0.016,-0.0039,0.9947,0,0)}71.91%{transform:matrix(1.0111,-0.016,-0.0039,0.9947,0,0)}73.034%{transform:matrix(1.0111,-0.016,-0.0039,0.9947,0,0)}74.157%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}75.281%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}76.404%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}77.528%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}78.652%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}79.775%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}80.899%{transform:matrix(1.0111,-0.0271,-0.0039,0.9985,0,0)}82.022%{transform:matrix(1,-0.0271,0,0.9985,0,0)}83.146%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}84.27%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}85.393%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}86.517%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}87.64%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}88.764%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}89.888%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}91.011%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}92.135%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}93.258%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}94.382%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}95.506%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}96.629%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}97.753%{transform:matrix(0.995,-0.0271,-0.0092,0.9985,0,0)}98.876%{transform:matrix(0.995,-0.0382,-0.0092,1.0024,0,0)}100%{transform:matrix(0.995,-0.0382,-0.0092,1.0024,0,0)}}
+@keyframes eyeWander-proud-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,0,0,1,0,0)}22.472%{transform:matrix(1,0,0,1,0,0)}23.596%{transform:matrix(1,0,0,1,0,0)}24.719%{transform:matrix(1,0,0,1,0,0)}25.843%{transform:matrix(1,0,0,1,0,0)}26.966%{transform:matrix(1,0,0,1,0,0)}28.09%{transform:matrix(1,0,0,1,0,0)}29.213%{transform:matrix(1,0,0,1,0,0)}30.337%{transform:matrix(1,0,0,1,0,0)}31.461%{transform:matrix(1,0,0,1,0,0)}32.584%{transform:matrix(1,0,0,1,0,0)}33.708%{transform:matrix(1,0,0,1,0,0)}34.831%{transform:matrix(1,0,0,1,0,0)}35.955%{transform:matrix(1,0,0,1,0,0)}37.079%{transform:matrix(1,0,0,1,0,0)}38.202%{transform:matrix(1,0,0,1,0,0)}39.326%{transform:matrix(1,0,0,1,0,0)}40.449%{transform:matrix(1,0,0,1,0,0)}41.573%{transform:matrix(1,0,0,1,0,0)}42.697%{transform:matrix(1,0,0,1,0,0)}43.82%{transform:matrix(1,0,0,1,0,0)}44.944%{transform:matrix(1,0,0,1,0,0)}46.067%{transform:matrix(1,0,0,1,0,0)}47.191%{transform:matrix(1,0,0,1,0,0)}48.315%{transform:matrix(1,-0.0026,0,0.6122,0,0)}49.438%{transform:matrix(1,0.0048,0,0.2272,0,0)}50.562%{transform:matrix(0.9901,0.0027,-0.0028,0.2373,0,0)}51.685%{transform:matrix(0.9901,-0.0018,-0.0028,0.5586,0,0)}52.809%{transform:matrix(0.9922,0.0036,-0.0129,0.8827,0,0)}53.933%{transform:matrix(0.9922,0,-0.0129,1,0,0)}55.056%{transform:matrix(0.9922,0,-0.0129,1,0,0)}56.18%{transform:matrix(0.9922,0,-0.0129,1,0,0)}57.303%{transform:matrix(0.9922,0,-0.0129,1,0,0)}58.427%{transform:matrix(0.9922,0,-0.0129,1,0,0)}59.551%{transform:matrix(0.9922,0,-0.0129,1,0,0)}60.674%{transform:matrix(0.9922,0,-0.0129,1,0,0)}61.798%{transform:matrix(0.9922,0,-0.0129,1,0,0)}62.921%{transform:matrix(0.9922,0,-0.0129,1,0,0)}64.045%{transform:matrix(0.9922,0,-0.0129,1,0,0)}65.169%{transform:matrix(0.9922,-0.0021,-0.0129,1.0102,0,0)}66.292%{transform:matrix(0.9922,-0.0021,-0.0129,1.0102,0,0)}67.416%{transform:matrix(0.9922,-0.0021,-0.0129,1.0102,0,0)}68.539%{transform:matrix(0.9922,-0.0021,-0.0129,1.0102,0,0)}69.663%{transform:matrix(0.9922,-0.0021,-0.0129,1.0102,0,0)}70.787%{transform:matrix(0.9901,-0.0021,-0.0028,1.0102,0,0)}71.91%{transform:matrix(0.9901,-0.0021,-0.0028,1.0102,0,0)}73.034%{transform:matrix(1,-0.0021,0,1.0102,0,0)}74.157%{transform:matrix(1,-0.0021,0,1.0102,0,0)}75.281%{transform:matrix(1,-0.0021,0,1.0102,0,0)}76.404%{transform:matrix(1,-0.0021,0,1.0102,0,0)}77.528%{transform:matrix(1,0.0078,0,1.0129,0,0)}78.652%{transform:matrix(1,0.0078,0,1.0129,0,0)}79.775%{transform:matrix(1,0.0078,0,1.0129,0,0)}80.899%{transform:matrix(1,0.0078,0,1.0129,0,0)}82.022%{transform:matrix(1,0.0078,0,1.0129,0,0)}83.146%{transform:matrix(1,0.0078,0,1.0129,0,0)}84.27%{transform:matrix(1,0.0078,0,1.0129,0,0)}85.393%{transform:matrix(1,0.0078,0,1.0129,0,0)}86.517%{transform:matrix(1,0.0078,0,1.0129,0,0)}87.64%{transform:matrix(1,0.0078,0,1.0129,0,0)}88.764%{transform:matrix(1,0.0078,0,1.0129,0,0)}89.888%{transform:matrix(1,0.0078,0,1.0129,0,0)}91.011%{transform:matrix(1,0.0078,0,1.0129,0,0)}92.135%{transform:matrix(1,0.0078,0,1.0129,0,0)}93.258%{transform:matrix(1,0.0078,0,1.0129,0,0)}94.382%{transform:matrix(1,0.0078,0,1.0129,0,0)}95.506%{transform:matrix(1,0.0078,0,1.0129,0,0)}96.629%{transform:matrix(1,0.0078,0,1.0129,0,0)}97.753%{transform:matrix(1,0.0078,0,1.0129,0,0)}98.876%{transform:matrix(1,0.0078,0,1.0129,0,0)}100%{transform:matrix(1,0.0078,0,1.0129,0,0)}}
+@keyframes eyeWander-proud-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1.0023,0,0.0099,1,0,0)}5.618%{transform:matrix(1.0023,0,0.0099,1,0,0)}6.742%{transform:matrix(1.0023,0,0.0099,1,0,0)}7.865%{transform:matrix(1.0023,0,0.0099,1,0,0)}8.989%{transform:matrix(1.0023,0,0.0099,1,0,0)}10.112%{transform:matrix(1.0023,0,0.0099,1,0,0)}11.236%{transform:matrix(1.0023,0,0.0099,1,0,0)}12.36%{transform:matrix(1.0023,0,0.0099,1,0,0)}13.483%{transform:matrix(1.0023,0,0.0099,1,0,0)}14.607%{transform:matrix(1.0023,0,0.0099,1,0,0)}15.73%{transform:matrix(1.0023,0,0.0099,1,0,0)}16.854%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}17.978%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}19.101%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}20.225%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}21.348%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}22.472%{transform:matrix(1.0023,-0.0109,0.0099,1.0037,0,0)}23.596%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}24.719%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}25.843%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}26.966%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}28.09%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}29.213%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}30.337%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}31.461%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}32.584%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}33.708%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}34.831%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}35.955%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}37.079%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}38.202%{transform:matrix(1.0132,-0.0109,0.0062,1.0037,0,0)}39.326%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}40.449%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}41.573%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}42.697%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}43.82%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}44.944%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}46.067%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}47.191%{transform:matrix(1.0109,-0.0109,-0.0037,1.0037,0,0)}48.315%{transform:matrix(1.0109,-0.0081,-0.0037,0.6157,0,0)}49.438%{transform:matrix(1.0109,-0.0053,-0.0037,0.2276,0,0)}50.562%{transform:matrix(1.0109,-0.0029,-0.0037,0.2376,0,0)}51.685%{transform:matrix(1.0109,-0.0089,-0.0037,0.5622,0,0)}52.809%{transform:matrix(1.0109,-0.0172,-0.0037,0.8769,0,0)}53.933%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}55.056%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}56.18%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}57.303%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}58.427%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}59.551%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}60.674%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}61.798%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}62.921%{transform:matrix(1.0218,-0.0109,-0.0075,1.0037,0,0)}64.045%{transform:matrix(1.0218,-0.0218,-0.0075,1.0075,0,0)}65.169%{transform:matrix(1.0218,-0.0218,-0.0075,1.0075,0,0)}66.292%{transform:matrix(1.0218,-0.0218,-0.0075,1.0075,0,0)}67.416%{transform:matrix(1.0218,-0.0218,-0.0075,1.0075,0,0)}68.539%{transform:matrix(1.0218,-0.0218,-0.0075,1.0075,0,0)}69.663%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}70.787%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}71.91%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}73.034%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}74.157%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}75.281%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}76.404%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}77.528%{transform:matrix(1.0109,-0.0218,-0.0037,1.0075,0,0)}78.652%{transform:matrix(1.0132,-0.0218,0.0062,1.0075,0,0)}79.775%{transform:matrix(1.0132,-0.0218,0.0062,1.0075,0,0)}80.899%{transform:matrix(1.0023,-0.0218,0.0099,1.0075,0,0)}82.022%{transform:matrix(1.0023,-0.0218,0.0099,1.0075,0,0)}83.146%{transform:matrix(1.0023,-0.0218,0.0099,1.0075,0,0)}84.27%{transform:matrix(1.0023,-0.0218,0.0099,1.0075,0,0)}85.393%{transform:matrix(1.0023,-0.0327,0.0099,1.0112,0,0)}86.517%{transform:matrix(1.0023,-0.0327,0.0099,1.0112,0,0)}87.64%{transform:matrix(1.0023,-0.0327,0.0099,1.0112,0,0)}88.764%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}89.888%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}91.011%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}92.135%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}93.258%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}94.382%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}95.506%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}96.629%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}97.753%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}98.876%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}100%{transform:matrix(1.0023,-0.0303,0.0099,1.0212,0,0)}}
+@keyframes eyeWander-shy-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1.0008,0,0.0102,1,0,0)}6.742%{transform:matrix(1.0008,0,0.0102,1,0,0)}7.865%{transform:matrix(1.0008,0,0.0102,1,0,0)}8.989%{transform:matrix(1.0008,0,0.0102,1,0,0)}10.112%{transform:matrix(1.0008,0,0.0102,1,0,0)}11.236%{transform:matrix(1.0008,0,0.0102,1,0,0)}12.36%{transform:matrix(1.0008,0,0.0102,1,0,0)}13.483%{transform:matrix(1.0008,0,0.0102,1,0,0)}14.607%{transform:matrix(1.0008,0,0.0102,1,0,0)}15.73%{transform:matrix(1.0008,0,0.0102,1,0,0)}16.854%{transform:matrix(1.0008,0,0.0102,1,0,0)}17.978%{transform:matrix(1.0008,0,0.0102,1,0,0)}19.101%{transform:matrix(1.0008,0,0.0102,1,0,0)}20.225%{transform:matrix(1.0008,0,0.0102,1,0,0)}21.348%{transform:matrix(1.0008,0,0.0102,1,0,0)}22.472%{transform:matrix(1.0008,0,0.0102,1,0,0)}23.596%{transform:matrix(1.0008,0,0.0102,1,0,0)}24.719%{transform:matrix(1.0008,0,0.0102,1,0,0)}25.843%{transform:matrix(1.0008,0,0.0102,1,0,0)}26.966%{transform:matrix(0.9892,0,0.0122,1,0,0)}28.09%{transform:matrix(0.9892,0,0.0122,1,0,0)}29.213%{transform:matrix(0.9892,0,0.0122,1,0,0)}30.337%{transform:matrix(0.9892,0,0.0122,1,0,0)}31.461%{transform:matrix(0.9892,0,0.0122,1,0,0)}32.584%{transform:matrix(0.9892,0,0.0122,1,0,0)}33.708%{transform:matrix(0.9892,0,0.0122,1,0,0)}34.831%{transform:matrix(0.9892,0,0.0122,1,0,0)}35.955%{transform:matrix(0.9892,0,0.0122,1,0,0)}37.079%{transform:matrix(0.9892,0,0.0122,1,0,0)}38.202%{transform:matrix(0.9892,0,0.0122,1,0,0)}39.326%{transform:matrix(0.9892,0,0.0122,1,0,0)}40.449%{transform:matrix(0.9892,0,0.0122,1,0,0)}41.573%{transform:matrix(0.9901,0,0.0224,1,0,0)}42.697%{transform:matrix(0.9901,0,0.0224,1,0,0)}43.82%{transform:matrix(0.9901,0,0.0224,1,0,0)}44.944%{transform:matrix(0.9901,0,0.0224,1,0,0)}46.067%{transform:matrix(0.9901,0,0.0224,1,0,0)}47.191%{transform:matrix(0.9901,0,0.0224,1,0,0)}48.315%{transform:matrix(0.9901,0.003,0.0224,0.6077,0,0)}49.438%{transform:matrix(0.9901,-0.0048,0.0224,0.2276,0,0)}50.562%{transform:matrix(0.9901,-0.0039,0.0224,0.2378,0,0)}51.685%{transform:matrix(0.9785,-0.0012,0.0244,0.5569,0,0)}52.809%{transform:matrix(0.9785,0.0007,0.0244,0.8659,0,0)}53.933%{transform:matrix(0.9785,0,0.0244,1,0,0)}55.056%{transform:matrix(0.9785,0,0.0244,1,0,0)}56.18%{transform:matrix(0.9785,0,0.0244,1,0,0)}57.303%{transform:matrix(0.9785,0,0.0244,1,0,0)}58.427%{transform:matrix(0.9785,0,0.0244,1,0,0)}59.551%{transform:matrix(0.9785,0,0.0244,1,0,0)}60.674%{transform:matrix(0.9785,0,0.0244,1,0,0)}61.798%{transform:matrix(0.9785,0,0.0244,1,0,0)}62.921%{transform:matrix(0.9785,0,0.0244,1,0,0)}64.045%{transform:matrix(0.9785,0,0.0244,1,0,0)}65.169%{transform:matrix(0.9785,0,0.0244,1,0,0)}66.292%{transform:matrix(0.9785,0,0.0244,1,0,0)}67.416%{transform:matrix(0.9785,0,0.0244,1,0,0)}68.539%{transform:matrix(0.9785,0,0.0244,1,0,0)}69.663%{transform:matrix(0.9785,-0.0008,0.0244,0.9898,0,0)}70.787%{transform:matrix(0.9785,-0.0008,0.0244,0.9898,0,0)}71.91%{transform:matrix(0.9785,-0.0008,0.0244,0.9898,0,0)}73.034%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}74.157%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}75.281%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}76.404%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}77.528%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}78.652%{transform:matrix(0.9901,-0.0008,0.0224,0.9898,0,0)}79.775%{transform:matrix(0.9901,0.0108,0.0224,0.9878,0,0)}80.899%{transform:matrix(0.9901,0.0108,0.0224,0.9878,0,0)}82.022%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}83.146%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}84.27%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}85.393%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}86.517%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}87.64%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}88.764%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}89.888%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}91.011%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}92.135%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}93.258%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}94.382%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}95.506%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}96.629%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}97.753%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}98.876%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}100%{transform:matrix(1.0025,0.0108,0.0305,0.9878,0,0)}}
+@keyframes eyeWander-shy-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1.0017,0,0.01,1,0,0)}6.742%{transform:matrix(1.0017,0,0.01,1,0,0)}7.865%{transform:matrix(1.0017,0,0.01,1,0,0)}8.989%{transform:matrix(1.0017,0,0.01,1,0,0)}10.112%{transform:matrix(1.0017,0,0.01,1,0,0)}11.236%{transform:matrix(1.0017,0,0.01,1,0,0)}12.36%{transform:matrix(1.0017,0,0.01,1,0,0)}13.483%{transform:matrix(1.0017,0,0.01,1,0,0)}14.607%{transform:matrix(1.0017,0,0.01,1,0,0)}15.73%{transform:matrix(1.0017,0,0.01,1,0,0)}16.854%{transform:matrix(1.0017,0,0.01,1,0,0)}17.978%{transform:matrix(1.0017,0,0.01,1,0,0)}19.101%{transform:matrix(1.0017,0,0.01,1,0,0)}20.225%{transform:matrix(1.0017,0,0.01,1,0,0)}21.348%{transform:matrix(1.0017,0,0.01,1,0,0)}22.472%{transform:matrix(1.0017,0,0.01,1,0,0)}23.596%{transform:matrix(1.0017,0,0.01,1,0,0)}24.719%{transform:matrix(1.0017,0,0.01,1,0,0)}25.843%{transform:matrix(1.0017,0,0.01,1,0,0)}26.966%{transform:matrix(1.0017,0,0.01,1,0,0)}28.09%{transform:matrix(1.0017,0,0.01,1,0,0)}29.213%{transform:matrix(1.0017,0,0.01,1,0,0)}30.337%{transform:matrix(1.0017,0,0.01,1,0,0)}31.461%{transform:matrix(1.0017,0,0.01,1,0,0)}32.584%{transform:matrix(1.0017,0,0.01,1,0,0)}33.708%{transform:matrix(1.0017,0,0.01,1,0,0)}34.831%{transform:matrix(1.0017,0,0.01,1,0,0)}35.955%{transform:matrix(1.0017,0,0.01,1,0,0)}37.079%{transform:matrix(1.0017,0,0.01,1,0,0)}38.202%{transform:matrix(1.0017,0,0.01,1,0,0)}39.326%{transform:matrix(1.0017,0,0.01,1,0,0)}40.449%{transform:matrix(1.0017,0,0.01,1,0,0)}41.573%{transform:matrix(1.0035,0,0.02,1,0,0)}42.697%{transform:matrix(1.0035,0,0.02,1,0,0)}43.82%{transform:matrix(1.0035,0,0.02,1,0,0)}44.944%{transform:matrix(1.0035,0,0.02,1,0,0)}46.067%{transform:matrix(1.0035,0,0.02,1,0,0)}47.191%{transform:matrix(1.0035,0,0.02,1,0,0)}48.315%{transform:matrix(1.0035,-0.0065,0.02,0.6094,0,0)}49.438%{transform:matrix(1.0035,-0.0014,0.02,0.2271,0,0)}50.562%{transform:matrix(1.0035,0.0003,0.02,0.2371,0,0)}51.685%{transform:matrix(1.0035,-0.0053,0.02,0.5576,0,0)}52.809%{transform:matrix(1.0035,-0.0028,0.02,0.8665,0,0)}53.933%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}55.056%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}56.18%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}57.303%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}58.427%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}59.551%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}60.674%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}61.798%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}62.921%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}64.045%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}65.169%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}66.292%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}67.416%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}68.539%{transform:matrix(1.0035,-0.0099,0.02,1.0017,0,0)}69.663%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}70.787%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}71.91%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}73.034%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}74.157%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}75.281%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}76.404%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}77.528%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}78.652%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}79.775%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}80.899%{transform:matrix(1.0035,-0.0116,0.02,0.9917,0,0)}82.022%{transform:matrix(1.0052,-0.0116,0.03,0.9917,0,0)}83.146%{transform:matrix(1.0052,-0.0116,0.03,0.9917,0,0)}84.27%{transform:matrix(1.0052,-0.0116,0.03,0.9917,0,0)}85.393%{transform:matrix(1.0052,-0.0116,0.03,0.9917,0,0)}86.517%{transform:matrix(1.0052,-0.0116,0.03,0.9917,0,0)}87.64%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}88.764%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}89.888%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}91.011%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}92.135%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}93.258%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}94.382%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}95.506%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}96.629%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}97.753%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}98.876%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}100%{transform:matrix(1.0052,-0.0215,0.03,0.9935,0,0)}}
+@keyframes eyeWander-unimpressed-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(0.9878,0,-0.0002,1,0,0)}17.978%{transform:matrix(0.9878,0,-0.0002,1,0,0)}19.101%{transform:matrix(0.9878,0,-0.0002,1,0,0)}20.225%{transform:matrix(0.9878,0,-0.0002,1,0,0)}21.348%{transform:matrix(0.9878,0,-0.0002,1,0,0)}22.472%{transform:matrix(0.9878,0,-0.0002,1,0,0)}23.596%{transform:matrix(0.9878,0,-0.0002,1,0,0)}24.719%{transform:matrix(0.9878,0,-0.0002,1,0,0)}25.843%{transform:matrix(0.9878,0,-0.0002,1,0,0)}26.966%{transform:matrix(0.9878,0,-0.0002,1,0,0)}28.09%{transform:matrix(0.9878,0,-0.0002,1,0,0)}29.213%{transform:matrix(0.9878,0,-0.0002,1,0,0)}30.337%{transform:matrix(0.9878,0,-0.0002,1,0,0)}31.461%{transform:matrix(0.9878,0,-0.0002,1,0,0)}32.584%{transform:matrix(0.9878,0,-0.0002,1,0,0)}33.708%{transform:matrix(0.9878,0,-0.0002,1,0,0)}34.831%{transform:matrix(0.9878,0,-0.0002,1,0,0)}35.955%{transform:matrix(0.9878,0,-0.0002,1,0,0)}37.079%{transform:matrix(0.9878,0,-0.0002,1,0,0)}38.202%{transform:matrix(0.9878,0,-0.0002,1,0,0)}39.326%{transform:matrix(0.9878,0,-0.0002,1,0,0)}40.449%{transform:matrix(0.9878,0,-0.0002,1,0,0)}41.573%{transform:matrix(0.9878,0,-0.0002,1,0,0)}42.697%{transform:matrix(0.9878,0,-0.0002,1,0,0)}43.82%{transform:matrix(0.9756,0,-0.0005,1,0,0)}44.944%{transform:matrix(0.9756,0,-0.0005,1,0,0)}46.067%{transform:matrix(0.9756,0,-0.0005,1,0,0)}47.191%{transform:matrix(0.9756,0,-0.0005,1,0,0)}48.315%{transform:matrix(0.9758,0.0027,0.0095,0.6101,0,0)}49.438%{transform:matrix(0.9758,-0.0066,0.0095,0.2299,0,0)}50.562%{transform:matrix(0.9758,-0.0063,0.0095,0.2399,0,0)}51.685%{transform:matrix(0.9758,0.0015,0.0095,0.56,0,0)}52.809%{transform:matrix(0.9758,-0.0032,0.0095,0.8699,0,0)}53.933%{transform:matrix(0.9758,0,0.0095,1,0,0)}55.056%{transform:matrix(0.9758,0,0.0095,1,0,0)}56.18%{transform:matrix(0.9758,0,0.0095,1,0,0)}57.303%{transform:matrix(0.9758,0,0.0095,1,0,0)}58.427%{transform:matrix(0.9758,0,0.0095,1,0,0)}59.551%{transform:matrix(0.9758,0,0.0095,1,0,0)}60.674%{transform:matrix(0.9636,0,0.0093,1,0,0)}61.798%{transform:matrix(0.9636,0,0.0093,1,0,0)}62.921%{transform:matrix(0.9636,0,0.0093,1,0,0)}64.045%{transform:matrix(0.9636,0,0.0093,1,0,0)}65.169%{transform:matrix(0.9758,0,0.0095,1,0,0)}66.292%{transform:matrix(0.9758,0,0.0095,1,0,0)}67.416%{transform:matrix(0.9758,0,0.0095,1,0,0)}68.539%{transform:matrix(0.9758,0,0.0095,1,0,0)}69.663%{transform:matrix(0.9758,0,0.0095,1,0,0)}70.787%{transform:matrix(0.9758,0,0.0095,1,0,0)}71.91%{transform:matrix(0.9758,0,0.0095,1,0,0)}73.034%{transform:matrix(0.9758,0,0.0095,1,0,0)}74.157%{transform:matrix(0.9758,0,0.0095,1,0,0)}75.281%{transform:matrix(0.9758,0,0.0095,1,0,0)}76.404%{transform:matrix(0.988,0,0.0098,1,0,0)}77.528%{transform:matrix(0.9883,0,0.0198,1,0,0)}78.652%{transform:matrix(0.9883,0,0.0198,1,0,0)}79.775%{transform:matrix(0.9883,0,0.0198,1,0,0)}80.899%{transform:matrix(0.9883,0,0.0198,1,0,0)}82.022%{transform:matrix(0.9883,0,0.0198,1,0,0)}83.146%{transform:matrix(0.9883,0,0.0198,1,0,0)}84.27%{transform:matrix(1.0005,0,0.02,1,0,0)}85.393%{transform:matrix(1.0005,0,0.02,1,0,0)}86.517%{transform:matrix(1.0005,0,0.02,1,0,0)}87.64%{transform:matrix(1.0005,0,0.02,1,0,0)}88.764%{transform:matrix(1.0005,0,0.02,1,0,0)}89.888%{transform:matrix(1.0005,0,0.02,1,0,0)}91.011%{transform:matrix(1.0005,0,0.02,1,0,0)}92.135%{transform:matrix(1.0005,0,0.02,1,0,0)}93.258%{transform:matrix(1.0007,0,0.03,1,0,0)}94.382%{transform:matrix(1.0007,0,0.03,1,0,0)}95.506%{transform:matrix(1.0007,0,0.03,1,0,0)}96.629%{transform:matrix(1.0007,0,0.03,1,0,0)}97.753%{transform:matrix(1.0007,0,0.03,1,0,0)}98.876%{transform:matrix(1.0007,0,0.03,1,0,0)}100%{transform:matrix(1.0007,0,0.03,1,0,0)}}
+@keyframes eyeWander-unimpressed-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1,0,0,1,0,0)}12.36%{transform:matrix(1,0,0,1,0,0)}13.483%{transform:matrix(1,0,0,1,0,0)}14.607%{transform:matrix(1,0,0,1,0,0)}15.73%{transform:matrix(1,0,0,1,0,0)}16.854%{transform:matrix(1,0,0,1,0,0)}17.978%{transform:matrix(1,0,0,1,0,0)}19.101%{transform:matrix(1,0,0,1,0,0)}20.225%{transform:matrix(1,0,0,1,0,0)}21.348%{transform:matrix(1,-0.01,0,0.9998,0,0)}22.472%{transform:matrix(1,-0.01,0,0.9998,0,0)}23.596%{transform:matrix(1,-0.01,0,0.9998,0,0)}24.719%{transform:matrix(1,-0.01,0,0.9998,0,0)}25.843%{transform:matrix(1,-0.01,0,0.9998,0,0)}26.966%{transform:matrix(1,-0.01,0,0.9998,0,0)}28.09%{transform:matrix(1,-0.01,0,0.9998,0,0)}29.213%{transform:matrix(1,-0.01,0,0.9998,0,0)}30.337%{transform:matrix(1,-0.01,0,0.9998,0,0)}31.461%{transform:matrix(1,-0.01,0,0.9998,0,0)}32.584%{transform:matrix(1,-0.01,0,0.9998,0,0)}33.708%{transform:matrix(1,-0.01,0,0.9998,0,0)}34.831%{transform:matrix(1,-0.01,0,0.9998,0,0)}35.955%{transform:matrix(1,-0.01,0,0.9998,0,0)}37.079%{transform:matrix(1,-0.01,0,0.9998,0,0)}38.202%{transform:matrix(1,-0.01,0,0.9998,0,0)}39.326%{transform:matrix(1,-0.01,0,0.9998,0,0)}40.449%{transform:matrix(1,-0.01,0,0.9998,0,0)}41.573%{transform:matrix(1,-0.01,0,0.9998,0,0)}42.697%{transform:matrix(1,-0.01,0,0.9998,0,0)}43.82%{transform:matrix(1,-0.01,0,0.9998,0,0)}44.944%{transform:matrix(1,-0.01,0,0.9998,0,0)}46.067%{transform:matrix(1,-0.01,0,0.9998,0,0)}47.191%{transform:matrix(1,-0.01,0,0.9998,0,0)}48.315%{transform:matrix(0.9998,-0.0022,0.01,0.61,0,0)}49.438%{transform:matrix(0.9998,-0.0046,0.01,0.2299,0,0)}50.562%{transform:matrix(0.9998,-0.0048,0.01,0.2399,0,0)}51.685%{transform:matrix(0.9998,-0.0012,0.01,0.56,0,0)}52.809%{transform:matrix(0.9998,-0.0074,0.01,0.8699,0,0)}53.933%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}55.056%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}56.18%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}57.303%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}58.427%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}59.551%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}60.674%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}61.798%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}62.921%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}64.045%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}65.169%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}66.292%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}67.416%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}68.539%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}69.663%{transform:matrix(0.9998,-0.01,0.01,0.9998,0,0)}70.787%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}71.91%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}73.034%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}74.157%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}75.281%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}76.404%{transform:matrix(0.9998,-0.02,0.01,0.9996,0,0)}77.528%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}78.652%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}79.775%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}80.899%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}82.022%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}83.146%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}84.27%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}85.393%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}86.517%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}87.64%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}88.764%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}89.888%{transform:matrix(0.9996,-0.02,0.02,0.9996,0,0)}91.011%{transform:matrix(0.9996,-0.03,0.02,0.9994,0,0)}92.135%{transform:matrix(0.9996,-0.03,0.02,0.9994,0,0)}93.258%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}94.382%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}95.506%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}96.629%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}97.753%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}98.876%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}100%{transform:matrix(0.9994,-0.03,0.03,0.9994,0,0)}}
+@keyframes eyeWander-sleepy-l{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1.0002,0,0.0222,1,0,0)}12.36%{transform:matrix(1.0002,0,0.0222,1,0,0)}13.483%{transform:matrix(1.0002,0,0.0222,1,0,0)}14.607%{transform:matrix(1.0002,0,0.0222,1,0,0)}15.73%{transform:matrix(1.0002,0,0.0222,1,0,0)}16.854%{transform:matrix(1.0002,0,0.0222,1,0,0)}17.978%{transform:matrix(1.0002,0,0.0222,1,0,0)}19.101%{transform:matrix(1.0002,0,0.0222,1,0,0)}20.225%{transform:matrix(1.0002,0,0.0222,1,0,0)}21.348%{transform:matrix(1.0002,0,0.0222,1,0,0)}22.472%{transform:matrix(1.0002,0,0.0222,1,0,0)}23.596%{transform:matrix(1.0002,0,0.0222,1,0,0)}24.719%{transform:matrix(1.0002,0,0.0222,1,0,0)}25.843%{transform:matrix(1.0002,0,0.0222,1,0,0)}26.966%{transform:matrix(1.0002,0,0.0222,1,0,0)}28.09%{transform:matrix(1.0002,0,0.0222,1,0,0)}29.213%{transform:matrix(1.0002,0,0.0222,1,0,0)}30.337%{transform:matrix(1.0002,0,0.0222,1,0,0)}31.461%{transform:matrix(1.0002,0,0.0222,1,0,0)}32.584%{transform:matrix(1.0002,0,0.0222,1,0,0)}33.708%{transform:matrix(1.0002,0,0.0222,1,0,0)}34.831%{transform:matrix(1.0002,0,0.0222,1,0,0)}35.955%{transform:matrix(1.0002,0,0.0222,1,0,0)}37.079%{transform:matrix(1.0002,0,0.0222,1,0,0)}38.202%{transform:matrix(1.0002,0,0.0222,1,0,0)}39.326%{transform:matrix(1.0002,0,0.0222,1,0,0)}40.449%{transform:matrix(1.0002,0,0.0222,1,0,0)}41.573%{transform:matrix(1.0002,0,0.0222,1,0,0)}42.697%{transform:matrix(1.0002,0,0.0222,1,0,0)}43.82%{transform:matrix(1.0002,0,0.0222,1,0,0)}44.944%{transform:matrix(1.0002,0,0.0222,1,0,0)}46.067%{transform:matrix(1.0002,0,0.0222,1,0,0)}47.191%{transform:matrix(1.0002,0,0.0222,1,0,0)}48.315%{transform:matrix(1.0002,0,0.0222,1,0,0)}49.438%{transform:matrix(1.0002,0.0049,0.0222,0.4886,0,0)}50.562%{transform:matrix(1.0002,0.0054,0.0222,0.533,0,0)}51.685%{transform:matrix(1.0002,0,0.0222,1,0,0)}52.809%{transform:matrix(1.0002,0,0.0222,1,0,0)}53.933%{transform:matrix(1.0002,0,0.0222,1,0,0)}55.056%{transform:matrix(1.0002,0,0.0222,1,0,0)}56.18%{transform:matrix(1.0002,0,0.0222,1,0,0)}57.303%{transform:matrix(1.0002,0,0.0222,1,0,0)}58.427%{transform:matrix(1.0002,0,0.0222,1,0,0)}59.551%{transform:matrix(1.0002,0,0.0222,1,0,0)}60.674%{transform:matrix(1.0002,0,0.0222,1,0,0)}61.798%{transform:matrix(1.0002,0,0.0222,1,0,0)}62.921%{transform:matrix(1.0002,0,0.0222,1,0,0)}64.045%{transform:matrix(1.0002,0,0.0222,1,0,0)}65.169%{transform:matrix(1.0002,0,0.0222,1,0,0)}66.292%{transform:matrix(1.0002,0,0.0222,1,0,0)}67.416%{transform:matrix(1.0002,0,0.0222,1,0,0)}68.539%{transform:matrix(1.0002,0,0.0222,1,0,0)}69.663%{transform:matrix(1.0002,0,0.0222,1,0,0)}70.787%{transform:matrix(1.0002,0,0.0222,1,0,0)}71.91%{transform:matrix(1.0002,0,0.0222,1,0,0)}73.034%{transform:matrix(1.0002,0,0.0222,1,0,0)}74.157%{transform:matrix(1.0002,0,0.0222,1,0,0)}75.281%{transform:matrix(1.0002,0,0.0222,1,0,0)}76.404%{transform:matrix(1.0002,0,0.0222,1,0,0)}77.528%{transform:matrix(1.0002,0,0.0222,1,0,0)}78.652%{transform:matrix(1.0002,0,0.0222,1,0,0)}79.775%{transform:matrix(1.0002,0,0.0222,1,0,0)}80.899%{transform:matrix(1.0002,0,0.0222,1,0,0)}82.022%{transform:matrix(1.0002,0,0.0222,1,0,0)}83.146%{transform:matrix(1.0002,0,0.0222,1,0,0)}84.27%{transform:matrix(1.0002,0,0.0222,1,0,0)}85.393%{transform:matrix(1.0002,0,0.0222,1,0,0)}86.517%{transform:matrix(1.0002,0,0.0222,1,0,0)}87.64%{transform:matrix(1.0002,0,0.0222,1,0,0)}88.764%{transform:matrix(1.0002,0,0.0222,1,0,0)}89.888%{transform:matrix(1.0002,0,0.0222,1,0,0)}91.011%{transform:matrix(1.0002,0,0.0222,1,0,0)}92.135%{transform:matrix(1.0002,0,0.0222,1,0,0)}93.258%{transform:matrix(1.0002,0,0.0222,1,0,0)}94.382%{transform:matrix(1.0002,0,0.0222,1,0,0)}95.506%{transform:matrix(1.0002,0,0.0222,1,0,0)}96.629%{transform:matrix(1.0002,0,0.0222,1,0,0)}97.753%{transform:matrix(1.0002,0,0.0222,1,0,0)}98.876%{transform:matrix(1.0002,0,0.0222,1,0,0)}100%{transform:matrix(1.0002,0,0.0222,1,0,0)}}
+@keyframes eyeWander-sleepy-r{0%{transform:matrix(1,0,0,1,0,0)}1.124%{transform:matrix(1,0,0,1,0,0)}2.247%{transform:matrix(1,0,0,1,0,0)}3.371%{transform:matrix(1,0,0,1,0,0)}4.494%{transform:matrix(1,0,0,1,0,0)}5.618%{transform:matrix(1,0,0,1,0,0)}6.742%{transform:matrix(1,0,0,1,0,0)}7.865%{transform:matrix(1,0,0,1,0,0)}8.989%{transform:matrix(1,0,0,1,0,0)}10.112%{transform:matrix(1,0,0,1,0,0)}11.236%{transform:matrix(1.001,0,0.0222,1,0,0)}12.36%{transform:matrix(1.001,0,0.0222,1,0,0)}13.483%{transform:matrix(1.001,0,0.0222,1,0,0)}14.607%{transform:matrix(1.001,0,0.0222,1,0,0)}15.73%{transform:matrix(1.001,0,0.0222,1,0,0)}16.854%{transform:matrix(1.001,0,0.0222,1,0,0)}17.978%{transform:matrix(1.001,0,0.0222,1,0,0)}19.101%{transform:matrix(1.001,0,0.0222,1,0,0)}20.225%{transform:matrix(1.001,0,0.0222,1,0,0)}21.348%{transform:matrix(1.001,0,0.0222,1,0,0)}22.472%{transform:matrix(1.001,0,0.0222,1,0,0)}23.596%{transform:matrix(1.001,0,0.0222,1,0,0)}24.719%{transform:matrix(1.001,0,0.0222,1,0,0)}25.843%{transform:matrix(1.001,0,0.0222,1,0,0)}26.966%{transform:matrix(1.001,0,0.0222,1,0,0)}28.09%{transform:matrix(1.001,0,0.0222,1,0,0)}29.213%{transform:matrix(1.001,0,0.0222,1,0,0)}30.337%{transform:matrix(1.001,0,0.0222,1,0,0)}31.461%{transform:matrix(1.001,0,0.0222,1,0,0)}32.584%{transform:matrix(1.001,0,0.0222,1,0,0)}33.708%{transform:matrix(1.001,0,0.0222,1,0,0)}34.831%{transform:matrix(1.001,0,0.0222,1,0,0)}35.955%{transform:matrix(1.001,0,0.0222,1,0,0)}37.079%{transform:matrix(1.001,0,0.0222,1,0,0)}38.202%{transform:matrix(1.001,0,0.0222,1,0,0)}39.326%{transform:matrix(1.001,0,0.0222,1,0,0)}40.449%{transform:matrix(1.001,0,0.0222,1,0,0)}41.573%{transform:matrix(1.0119,0,0.0214,1,0,0)}42.697%{transform:matrix(1.0119,0,0.0214,1,0,0)}43.82%{transform:matrix(1.0119,0,0.0214,1,0,0)}44.944%{transform:matrix(1.0119,0,0.0214,1,0,0)}46.067%{transform:matrix(1.0119,0,0.0214,1,0,0)}47.191%{transform:matrix(1.0119,0,0.0214,1,0,0)}48.315%{transform:matrix(1.0119,0,0.0214,1,0,0)}49.438%{transform:matrix(1.0119,-0.0005,0.0214,0.4889,0,0)}50.562%{transform:matrix(1.0119,0.0015,0.0214,0.5332,0,0)}51.685%{transform:matrix(1.0119,0,0.0214,1,0,0)}52.809%{transform:matrix(1.0119,0,0.0214,1,0,0)}53.933%{transform:matrix(1.0119,0,0.0214,1,0,0)}55.056%{transform:matrix(1.0119,0,0.0214,1,0,0)}56.18%{transform:matrix(1.0119,0,0.0214,1,0,0)}57.303%{transform:matrix(1.0119,0,0.0214,1,0,0)}58.427%{transform:matrix(1.0119,0,0.0214,1,0,0)}59.551%{transform:matrix(1.0119,0,0.0214,1,0,0)}60.674%{transform:matrix(1.0119,0,0.0214,1,0,0)}61.798%{transform:matrix(1.0119,0,0.0214,1,0,0)}62.921%{transform:matrix(1.0119,0,0.0214,1,0,0)}64.045%{transform:matrix(1.0119,0,0.0214,1,0,0)}65.169%{transform:matrix(1.0119,0,0.0214,1,0,0)}66.292%{transform:matrix(1.0119,0,0.0214,1,0,0)}67.416%{transform:matrix(1.0119,0,0.0214,1,0,0)}68.539%{transform:matrix(1.0119,0,0.0214,1,0,0)}69.663%{transform:matrix(1.0119,0,0.0214,1,0,0)}70.787%{transform:matrix(1.0119,0,0.0214,1,0,0)}71.91%{transform:matrix(1.0119,0,0.0214,1,0,0)}73.034%{transform:matrix(1.0119,0,0.0214,1,0,0)}74.157%{transform:matrix(1.0119,0,0.0214,1,0,0)}75.281%{transform:matrix(1.0119,-0.011,0.0214,1.0007,0,0)}76.404%{transform:matrix(1.0119,-0.011,0.0214,1.0007,0,0)}77.528%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}78.652%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}79.775%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}80.899%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}82.022%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}83.146%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}84.27%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}85.393%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}86.517%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}87.64%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}88.764%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}89.888%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}91.011%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}92.135%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}93.258%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}94.382%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}95.506%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}96.629%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}97.753%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}98.876%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}100%{transform:matrix(1.001,-0.011,0.0222,1.0007,0,0)}}
 
 /* Curved lids that appear when the eyes are shut, so a closed eye still has
    a readable shape instead of being a bare rectangle. */
 .lids {
   fill: none;
   stroke: var(--mascot-pupil);
-  stroke-width: 2.6;
+  stroke-width: 12.5;
   stroke-linecap: round;
   opacity: 0;
   transition: opacity 220ms ease;
@@ -230,17 +751,40 @@
   opacity: 0.85;
 }
 
-.brows {
+.sparkle {
   opacity: 0;
-  stroke: var(--mascot-pupil);
-  stroke-width: 3.4;
-  stroke-linecap: round;
-  fill: none;
-  transition: opacity 200ms ease;
+  fill: var(--mascot-eye-glow);
 }
 
-.root[data-mood='angry'] .brows {
-  opacity: 1;
+.root[data-mood='happy'] .sparkle {
+  animation: sparkle 1.9s ease-out infinite;
+}
+
+.root[data-mood='happy'] .sparkle:nth-of-type(2) {
+  animation-delay: 0.5s;
+}
+
+.root[data-mood='happy'] .sparkle:nth-of-type(3) {
+  animation-delay: 1s;
+}
+
+.root[data-mood='happy'] .sparkle:nth-of-type(4) {
+  animation-delay: 1.4s;
+}
+
+@keyframes sparkle {
+  0% {
+    opacity: 0;
+    transform: translateY(29px) scale(0.4);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-19px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-96px) scale(0.5);
+  }
 }
 
 /* --- Shutters: the "covers its eyes" gesture ------------------------------
@@ -256,11 +800,11 @@
 }
 
 .shutterLeft {
-  transform: translate(-26px, 20px) scale(0.6) rotate(-22deg);
+  transform: translate(-125px, 96px) scale(0.6) rotate(-22deg);
 }
 
 .shutterRight {
-  transform: translate(26px, 20px) scale(0.6) rotate(22deg);
+  transform: translate(125px, 96px) scale(0.6) rotate(22deg);
 }
 
 .root[data-mood='shy'] .shutter {
@@ -268,7 +812,65 @@
   transform: translate(0, 0) scale(1) rotate(0deg);
 }
 
-/* --- Thinking orbit ------------------------------------------------------- */
+/* --- Thinking: chat bubbles drifting off the head -------------------------
+ * `thinking` (composing a reply) and `working` (a tool is actually running)
+ * used to share the orbit, which made them indistinguishable. Now thinking
+ * emits chat bubbles — the thing it is literally doing — and the orbit is
+ * reserved for `working`, where it also picks up the running tool's colour.
+ *
+ * The three bubbles share one keyframe and are offset by delay, so they read
+ * as a single stream rather than three things blinking together.
+ * ------------------------------------------------------------------------- */
+
+.thinkBubbles {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.root[data-mood='thinking'] .thinkBubbles {
+  opacity: 1;
+}
+
+.thinkBubble {
+  fill: var(--tool-accent, var(--color-brand-500));
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  opacity: 0;
+}
+
+.root[data-mood='thinking'] .thinkBubble {
+  animation: thinkBubble 1.75s ease-out infinite;
+}
+
+/* Each `<use>` is the only one inside its own placement `<g>`, so
+   `nth-of-type` on the bubble itself would never match past the first —
+   the stagger has to key off the wrapper's position instead. */
+.root[data-mood='thinking'] .thinkBubbles > g:nth-child(2) .thinkBubble {
+  animation-delay: 0.58s;
+}
+
+.root[data-mood='thinking'] .thinkBubbles > g:nth-child(3) .thinkBubble {
+  animation-delay: 1.16s;
+}
+
+@keyframes thinkBubble {
+  0% {
+    transform: translate(0, 44px) scale(0.34);
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.95;
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(34px, -58px) scale(1.1);
+    opacity: 0;
+  }
+}
+
+/* --- Working orbit -------------------------------------------------------- */
 
 .orbit {
   opacity: 0;
@@ -277,7 +879,6 @@
   transform-origin: center;
 }
 
-.root[data-mood='thinking'] .orbit,
 .root[data-mood='working'] .orbit {
   opacity: 1;
   animation: orbit 1.5s linear infinite;
@@ -322,7 +923,7 @@
   }
   100% {
     opacity: 0;
-    transform: translateY(-24px) scale(1.3);
+    transform: translateY(-115px) scale(1.3);
   }
 }
 
@@ -331,7 +932,7 @@
 .zzz {
   opacity: 0;
   fill: var(--text-quaternary);
-  font-size: 15px;
+  font-size: 72px;
   font-weight: 700;
 }
 
@@ -353,7 +954,63 @@
   }
   100% {
     opacity: 0;
-    transform: translate(10px, -22px) scale(1.15);
+    transform: translate(48px, -106px) scale(1.15);
+  }
+}
+
+/* --- Dizzy: shaken hard enough --------------------------------------------
+ * The eyes themselves become spinning "@" glyphs — swapped in for the normal
+ * capsule eyes, not floating over them. Self-contained to the gesture (like
+ * `.shakeWobble`), not driven by `data-mood`/`data-expression`, since it is a
+ * reaction to being shaken rather than app state.
+ * ------------------------------------------------------------------------- */
+
+.root[data-dizzy='true'] .eye {
+  opacity: 0;
+}
+
+.dizzyEyes {
+  opacity: 0;
+}
+
+/* Held for as long as the shaking lasts — the timer is pushed out on every
+   shake rather than queued per shake, so the effect does not blink off
+   between them. The group itself does not move: each glyph spins in place
+   below. An earlier pass also rotated this group about the midpoint between
+   the eyes, which swung the pair around each other in a circle — legible, but
+   not what "each eye spinning" means. */
+.root[data-dizzy='true'] .dizzyEyes {
+  opacity: 1;
+}
+
+.dizzyMark {
+  font-size: 84px;
+  font-weight: 700;
+  fill: var(--mascot-eye-neon);
+  /* `transform-box: fill-box` on an SVG `<text>` is where this used to sit,
+     matching the eye's other layers — but Safari/iOS computes a `<text>`
+     element's fill-box from font metrics rather than the rendered glyph, and
+     gets it wrong badly enough that the rotation's centre lands well outside
+     the mascot, flinging the glyph off on every spin. `view-box` sidesteps
+     the bug entirely: the origin is the eye's known centre in artwork
+     coordinates (`markPaths.ts`), not a box Safari has to measure. */
+  transform-box: view-box;
+  transform-origin: 283px 419.5px;
+  animation: dizzySpin 550ms linear infinite;
+}
+
+/* Same fix, mirrored: the right eye's centre in artwork coordinates. */
+.dizzyMarkRight {
+  transform-origin: 414px 419.5px;
+}
+
+.dizzyMark:nth-of-type(2) {
+  animation-direction: reverse;
+}
+
+@keyframes dizzySpin {
+  to {
+    transform: rotate(360deg);
   }
 }
 

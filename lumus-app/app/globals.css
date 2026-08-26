@@ -92,9 +92,38 @@ ol {
   color: var(--color-brand-900);
 }
 
-/* --- Ground -----------------------------------------------------------------
- * Mostly neutral. One brand bloom, parked top-centre where the mascot lives,
- * so the blue reads as "the assistant" instead of "the entire interface".
+/* --- Theme switch --------------------------------------------------------
+ * Flipping `data-theme` changes dozens of CSS variables at once; without this,
+ * every surface repaints instantly and the switch reads as a flash-cut. A
+ * low-specificity universal rule fades the variables' effects instead — any
+ * component with its own `transition` shorthand (buttons, the mascot, etc.)
+ * already wins over this by specificity, so nothing already-tuned is affected.
+ * ------------------------------------------------------------------------- */
+
+*,
+*::before,
+*::after {
+  transition:
+    background-color 280ms ease,
+    border-color 280ms ease,
+    box-shadow 280ms ease,
+    color 280ms ease;
+}
+
+/* --- Ground: "Light Weave" ---------------------------------------------------
+ * A warm off-white backdrop under a fine blue lattice, with two big soft
+ * blooms behind it — the supplied Aura "Light Weave" recipe.
+ *
+ * The source spec builds this from three absolutely-positioned sibling divs.
+ * Here it is one fixed element plus two pseudo-elements instead: the layers
+ * are purely decorative, and three real DOM nodes in `layout.tsx` would be
+ * three things every screen has to scroll past in the a11y tree for nothing.
+ * The blurs stay on their own pseudo-elements rather than being folded into
+ * one `background` stack, because `filter: blur()` applies to the whole
+ * element — sharing it would smear the 1px lattice into mush.
+ *
+ * `--lattice`, `--bloom-sky` and `--bloom-indigo` carry the theme swap, so
+ * the dark palette gets the same structure without inverting into mud.
  * ------------------------------------------------------------------------- */
 
 .ground {
@@ -103,23 +132,44 @@ ol {
   z-index: -2;
   overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(120% 70% at 50% -10%, var(--bloom-brand), transparent 62%),
-    radial-gradient(90% 60% at 12% 108%, var(--bloom-neutral), transparent 70%),
-    linear-gradient(180deg, var(--canvas) 0%, var(--canvas-deep) 100%);
+  background-color: var(--canvas);
+  background-image:
+    linear-gradient(var(--lattice) 1px, transparent 1px),
+    linear-gradient(90deg, var(--lattice) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
-/* A faint grain keeps the large blurred panels from banding. */
+/* Layer 2 — the wide sky bloom, centred. */
+.ground::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, var(--bloom-sky) 0%, transparent 50%);
+  filter: blur(150px);
+  transform: translateZ(0);
+  will-change: transform;
+}
+
+/* Layer 3 — a cooler indigo bloom, low and to the left. */
 .ground::after {
   content: '';
   position: absolute;
   inset: 0;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  background:
+    radial-gradient(circle at 30% 70%, var(--bloom-indigo) 0%, transparent 40%);
+  filter: blur(125px);
+  transform: translateZ(0);
+  will-change: transform;
 }
 
-:root[data-theme='dark'] .ground::after {
-  opacity: 0.05;
+@media (min-width: 768px) {
+  .ground::before {
+    filter: blur(216px);
+  }
+
+  .ground::after {
+    filter: blur(180px);
+  }
 }
 
 /* --- Shared layout ---------------------------------------------------------

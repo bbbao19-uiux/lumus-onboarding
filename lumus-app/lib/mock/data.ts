@@ -166,26 +166,16 @@ export const SPRINT_SUMMARY = {
 
 export type Stat = {
   id: string
-  labelKey: 'statMeetings' | 'statFocus' | 'statTickets' | 'statUnread'
+  labelKey: 'statMeetings' | 'statTasks' | 'statTickets' | 'statUnread'
   value: string
   delta: number
 }
 
 export const WEEK_STATS: readonly Stat[] = [
   { id: 'meetings', labelKey: 'statMeetings', value: '12', delta: -3 },
-  { id: 'focus', labelKey: 'statFocus', value: '18.5', delta: 4 },
+  { id: 'tasks', labelKey: 'statTasks', value: '6', delta: -2 },
   { id: 'tickets', labelKey: 'statTickets', value: '9', delta: 2 },
   { id: 'unread', labelKey: 'statUnread', value: '24', delta: -11 },
-]
-
-/** Focus hours per weekday, used by the weekly report sparkline. */
-export const FOCUS_SERIES: readonly number[] = [2.5, 4.1, 3.2, 5.0, 3.7]
-export const WEEKDAYS: readonly Localized[] = [
-  { vi: 'T2', en: 'Mon' },
-  { vi: 'T3', en: 'Tue' },
-  { vi: 'T4', en: 'Wed' },
-  { vi: 'T5', en: 'Thu' },
-  { vi: 'T6', en: 'Fri' },
 ]
 
 export type IntegrationState = {

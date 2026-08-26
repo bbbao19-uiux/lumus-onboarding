@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 
 export const THEMES = ['light', 'dark', 'system'] as const
@@ -8,14 +9,23 @@ export type Theme = (typeof THEMES)[number]
 export type ResolvedTheme = 'light' | 'dark'
 
 const STORAGE_KEY = 'lumus.theme'
+/**
+ * Sign-in and the mascot-only chat home are fixed to light, independent of
+ * the visitor's stored/system preference — chat carries no chrome to expose
+ * a theme switcher on, so leaving it to the stored preference would strand a
+ * dark-mode visitor with no way back.
+ */
+const FORCED_LIGHT_PATHS = ['/login', '/chat']
 
 /**
  * Runs before paint so the first frame already carries the right palette.
- * Kept in sync with the storage key and attribute used by the provider.
+ * Kept in sync with the storage key, forced routes and attribute used by the
+ * provider below — those routes always paint light, even before hydration.
  */
 export const themeBootstrapScript = `
 (function () {
   try {
+    if (${JSON.stringify(FORCED_LIGHT_PATHS)}.indexOf(location.pathname) !== -1) return;
     var stored = localStorage.getItem('${STORAGE_KEY}');
     if (stored === 'light' || stored === 'dark') {
       document.documentElement.setAttribute('data-theme', stored);
@@ -45,6 +55,9 @@ function apply(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname()
+  const forcedLight = pathname !== null && (FORCED_LIGHT_PATHS as readonly string[]).includes(pathname)
+
   const [theme, setThemeState] = useState<Theme>('system')
   const [resolved, setResolved] = useState<ResolvedTheme>('light')
 
@@ -56,6 +69,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (forcedLight) {
+      // These routes never reflect the stored preference — leave that
+      // preference untouched so the rest of the workspace still honours it.
+      document.documentElement.setAttribute('data-theme', 'light')
+      setResolved('light')
+      return
+    }
+
     apply(theme)
     if (theme !== 'system') {
       setResolved(theme)
@@ -66,7 +87,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     sync()
     mq.addEventListener('change', sync)
     return () => mq.removeEventListener('change', sync)
-  }, [theme])
+  }, [theme, forcedLight])
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next)

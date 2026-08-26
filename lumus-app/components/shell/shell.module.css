@@ -1,8 +1,7 @@
-/* Mobile shell: sticky glass header, scrolling column, floating tab bar. */
+/* Mobile shell: sticky glass header + hamburger nav drawer. */
 
 .shell {
-  --header-h: 58px;
-  --tabbar-h: 62px;
+  --header-h: 56px;
   min-height: 100dvh;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -13,6 +12,12 @@
   overflow: hidden;
 }
 
+/* No header row — the single remaining child needs the whole grid to itself,
+   not the "auto" track it would otherwise fall into by default. */
+.shell[data-bare='true'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 /* --- Header ---------------------------------------------------------------- */
 
 .header {
@@ -20,11 +25,11 @@
   top: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-height: var(--header-h);
-  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
   background-color: var(--glass-chrome);
   -webkit-backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
   backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
@@ -40,10 +45,25 @@
   background: var(--glass-hairline);
 }
 
+/* Chat's empty state: the header floats over the page — no bar, no title. */
+.header[data-transparent='true'] {
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.header[data-transparent='true']::after {
+  display: none;
+}
+
+.headTitleWrap {
+  min-width: 0;
+}
+
 .headTitle {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 660;
-  letter-spacing: -0.022em;
+  letter-spacing: -0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -73,75 +93,15 @@
 .content {
   min-width: 0;
   min-height: 0;
-  padding: 14px 16px calc(var(--tabbar-h) + 26px + env(safe-area-inset-bottom));
+  padding: 14px 16px calc(20px + env(safe-area-inset-bottom));
 }
 
 .shell[data-fill='true'] .content {
   overflow: hidden;
-  padding-bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom));
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
 }
 
-/* --- Tab bar --------------------------------------------------------------- */
-
-.tabbarWrap {
-  position: fixed;
-  left: 50%;
-  translate: -50% 0;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  z-index: 40;
-  width: min(calc(100vw - 28px), 432px);
-  pointer-events: none;
-}
-
-.tabbar {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 2px;
-  padding: 6px;
-  border-radius: var(--r-chip);
-  pointer-events: auto;
-}
-
-.tab {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: 3px;
-  min-height: 48px;
-  padding: 6px 4px;
-  border-radius: var(--r-chip);
-  color: var(--text-quaternary);
-  font-size: 10.5px;
-  font-weight: 620;
-  letter-spacing: -0.005em;
-  transition: color 200ms ease, background-color 240ms ease;
-}
-
-.tab[data-active='true'] {
-  color: var(--color-brand-600);
-  background-color: var(--color-brand-50);
-}
-
-:root[data-theme='dark'] .tab[data-active='true'] {
-  color: var(--color-brand-300);
-  background-color: rgba(27 94 228 / 0.22);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .tab[data-active='true'] {
-    color: var(--color-brand-300);
-    background-color: rgba(27 94 228 / 0.22);
-  }
-}
-
-.tabIcon {
-  width: 21px;
-  height: 21px;
-}
-
-/* --- Settings sheet ------------------------------------------------------- */
+/* --- Header icon button ---------------------------------------------------- */
 
 .iconButton {
   display: grid;
@@ -157,6 +117,8 @@
   backdrop-filter: blur(18px) saturate(var(--glass-sat));
 }
 
+/* --- Scrim ------------------------------------------------------------------ */
+
 .scrim {
   position: fixed;
   inset: 0;
@@ -169,25 +131,109 @@
   width: 100%;
 }
 
-.sheet {
+/* --- Nav drawer -------------------------------------------------------------
+ * Slides in from the left; the sole navigation and settings surface — there is
+ * no separate tab bar. Chosen over a bottom sheet so it reads like a normal
+ * app's hamburger menu rather than a demo control panel.
+ * ------------------------------------------------------------------------- */
+
+.drawer {
   position: fixed;
-  left: 50%;
-  translate: -50% 0;
+  top: 0;
   bottom: 0;
+  left: 0;
   z-index: 61;
-  width: min(100vw, 460px);
-  padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
-  border-radius: var(--r-sheet) var(--r-sheet) 0 0;
-  animation: rise 320ms cubic-bezier(0.32, 1.2, 0.6, 1);
+  width: min(80vw, 308px);
+  padding: max(20px, env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 0 var(--r-sheet) var(--r-sheet) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  animation: slideIn 260ms cubic-bezier(0.32, 1.2, 0.6, 1);
 }
 
-.grabber {
-  width: 38px;
-  height: 5px;
-  border-radius: 999px;
-  background: var(--text-quaternary);
-  opacity: 0.4;
-  margin: 2px auto 16px;
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.drawerBrand {
+  display: flex;
+  align-items: center;
+  padding: 2px 8px 16px;
+}
+
+.drawerBrandMark {
+  height: 20px;
+  width: auto;
+  color: var(--text-primary);
+  flex: none;
+}
+
+.drawerNav {
+  display: grid;
+  gap: 2px;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  font-size: 14.5px;
+  font-weight: 610;
+  color: var(--text-secondary);
+  text-align: left;
+  width: 100%;
+}
+
+.navItem[data-active='true'] {
+  color: var(--color-brand-600);
+  background-color: var(--color-brand-50);
+}
+
+:root[data-theme='dark'] .navItem[data-active='true'] {
+  color: var(--color-brand-300);
+  background-color: rgba(27 94 228 / 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .navItem[data-active='true'] {
+    color: var(--color-brand-300);
+    background-color: rgba(27 94 228 / 0.22);
+  }
+}
+
+.navIcon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.drawerDivider {
+  height: 1px;
+  background: var(--glass-hairline);
+  margin: 12px 4px;
+}
+
+.drawerSettings {
+  display: grid;
+}
+
+.drawerFoot {
+  margin-top: auto;
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+}
+
+.signOut {
+  color: var(--text-error-primary);
 }
 
 .sheetRow {
@@ -195,15 +241,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
-}
-
-.sheetRow + .sheetRow {
-  border-top: 1px solid var(--glass-hairline);
+  padding: 10px 8px;
 }
 
 .sheetLabel {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 570;
 }
 
@@ -211,30 +253,30 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 4px 0 14px;
+  padding: 8px 8px 12px;
 }
 
 .avatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: var(--r-chip);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
   color: var(--text-secondary);
   background-color: var(--bg-tertiary);
 }
 
 .userName {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 640;
   line-height: 1.25;
 }
 
 .userMail {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-quaternary);
   line-height: 1.25;
 }
@@ -242,11 +284,5 @@
 @keyframes fade {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(100%);
   }
 }
