@@ -7,7 +7,7 @@ import { localize } from '@/lib/mock/data'
 import type { ToolRun } from '@/lib/mock/chatScript'
 import styles from './chat.module.css'
 
-export type ToolStatus = 'pending' | 'running' | 'done'
+export type ToolStatus = 'pending' | 'running' | 'done' | 'error'
 
 export function ToolCallCard({ run, status }: { run: ToolRun; status: ToolStatus }) {
   const { t, locale } = useI18n()
@@ -48,6 +48,22 @@ export function ToolCallCard({ run, status }: { run: ToolRun; status: ToolStatus
         </span>
         {status === 'running' ? (
           <span className={styles.spinner} aria-label={t.chat.running} />
+        ) : status === 'error' ? (
+          <svg
+            className={styles.errorMark}
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            aria-label={t.chat.failed}
+          >
+            <path
+              d="M7 7l10 10M17 7L7 17"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </svg>
         ) : (
           <svg
             className={styles.check}

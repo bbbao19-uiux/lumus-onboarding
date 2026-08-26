@@ -1,0 +1,57 @@
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8vw;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    var(--mascot-a1) 0%,
+    var(--color-brand-500) 52%,
+    var(--color-brand-800) 100%
+  );
+}
+
+.eye {
+  width: 15vw;
+  max-width: 62px;
+  height: 32vw;
+  max-height: 132px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 30px 4px rgba(255 255 255 / 0.65),
+    0 0 80px 18px rgba(72 219 253 / 0.5);
+  transition: transform 160ms cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+.eye[data-blink='true'] {
+  transform: scaleY(0.07);
+}
+
+/* --- Reveal ------------------------------------------------------------------
+ * The hand-off to the sign-in screen: a light-themed disc radiates outward
+ * from the mascot's eyes and grows to cover the viewport. Once it fully
+ * covers the screen, the splash unmounts — the disc's colour already matches
+ * the (forced-light) sign-in screen underneath, so the swap is invisible.
+ * ------------------------------------------------------------------------- */
+
+.reveal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 220vmax;
+  height: 220vmax;
+  margin: -110vmax 0 0 -110vmax;
+  border-radius: 50%;
+  background: var(--canvas);
+  transform: scale(0);
+  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal[data-active='true'] {
+  transform: scale(1);
+}

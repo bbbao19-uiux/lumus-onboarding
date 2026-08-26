@@ -6,6 +6,7 @@ workflow rules still apply, but the build commands there do not match every fold
 | Path | What it is | Stack |
 |---|---|---|
 | `lumus-app/` | Lumus AI-assistant demo app | Next.js 15 App Router, React 19, TypeScript strict, CSS Modules |
+| `lumus-app-rive/` | Fork of `lumus-app` (branch `feature/rive-mascot`) — identical app, mascot rendered by a [Rive](https://rive.app) state machine instead of inline SVG/CSS | Same as `lumus-app`, plus `@rive-app/react-canvas` |
 | `design-system/` | Colour tokens generated from Figma DTCG exports | Node scripts, plain CSS/JS |
 | `*.html` at the root | Standalone Figma-derived pages (403, 404, coming-soon, onboarding) | Static HTML, no build |
 
@@ -45,7 +46,12 @@ npm --prefix lumus-app run build
 npm --prefix lumus-app run dev
 ```
 
-`dev` serves on port 3100.
+`dev` takes its port from `PORT`, defaulting to Next's own 3000 — it deliberately carries no `-p`
+flag, so the harness can assign a free port. `.claude/launch.json` asks for 3100 with
+`"autoPort": true`, which means `preview_start` uses 3100 when it is free and picks another port when
+it is not (a second chat's server, say) rather than failing. Nothing here needs a fixed port: the app
+is entirely fixture data, with no OAuth callback, webhook or CORS origin to match. Set `PORT`
+explicitly if you do need a specific one.
 
 **Never run `next build` while `next dev` is running against the same output directory** — the
 production build overwrites the chunks the dev server holds in memory and every route starts
@@ -56,11 +62,45 @@ returning 500 (`Cannot find module './NNN.js'`) until `.next` is deleted. `next.
 cd lumus-app && NEXT_DIST_DIR=.next-build npx next build
 ```
 
+**The dev webpack cache can also corrupt itself on its own**, with no second server involved — seen
+more than once under rapid repeated edits on this Windows setup. Symptoms: `/chat` (or any route)
+500s with a webpack/SWC error (`invalid code lengths set`, `__webpack_modules__[moduleId] is not a
+function`, or a parse error pointing at code that does not match what is actually on disk). Confirm
+with `Read` that the source file is correct and `tsc --noEmit` passes before assuming the code is at
+fault — if both check out, the cache is lying, not the file. Recovery is the same either way: stop the
+dev server, `rm -rf lumus-app/.next`, start it again.
+
+**In dev the document sometimes holds two copies of the app**: an orphaned server-rendered tree with
+no React fibers attached, plus the live hydrated tree as the *last* `<body>` child. The dead copy is
+0×0 and invisible to a user, but `document.querySelector` returns it first, so scripted clicks and
+DOM probes hit it and the page looks completely unhydrated. When driving the page from
+`javascript_tool`, scope queries to the tree React owns:
+
+```js
+const live = [...document.querySelectorAll('.phone')]
+  .find((n) => Object.getOwnPropertyNames(n).some((k) => k.startsWith('__react')))
+```
+
 If `.next` has already been clobbered, the recovery is: stop the dev server, `rm -rf lumus-app/.next`,
 start it again.
 
 There is no test suite and no ESLint config in `lumus-app` yet, so `typecheck` plus `build` is the
 gate — do not claim a lint or test pass that did not run.
+
+## lumus-app-rive
+
+See [lumus-app-rive/README.md](lumus-app-rive/README.md). Same routes, i18n, mock data and glass UI
+as `lumus-app` — only `components/mascot/Mascot.tsx` differs, driving a Rive state machine
+(`public/mascot.riv`, not yet added — see the contract at the top of that file) instead of CSS
+keyframes. Its own `dev` script still pins port 3101, so it can sit alongside `lumus-app`:
+
+```bash
+npm --prefix lumus-app-rive install
+npm --prefix lumus-app-rive run dev
+```
+
+Until `public/mascot.riv` exists, the mascot renders as a dashed placeholder circle; the rest of the
+app works normally.
 
 ### Static pages and design system
 

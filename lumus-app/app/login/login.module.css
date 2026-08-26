@@ -10,23 +10,14 @@
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: center;
   padding: 4px 2px 0;
 }
 
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 680;
-  font-size: 16px;
-  letter-spacing: -0.024em;
-}
-
 .brandMark {
-  width: 26px;
-  height: 26px;
+  height: 24px;
+  width: auto;
+  color: var(--text-primary);
 }
 
 /* --- Hero ------------------------------------------------------------------ */
@@ -37,6 +28,15 @@
   justify-items: center;
   gap: 4px;
   padding-top: 18px;
+}
+
+/* The email step sits lower down the screen — the sign-in form is short, and
+   starting it just under the brand mark left it top-heavy with dead space
+   below. The code step keeps the tighter padding: it has no mascot (see
+   `page.tsx`) and six input boxes that should not be pushed toward the
+   keyboard. */
+.hero[data-step='start'] {
+  padding-top: 58px;
 }
 
 .mascotSlot {
@@ -103,70 +103,33 @@
   text-align: center;
 }
 
-.hintNote {
-  display: block;
-  padding: 10px 13px;
-  border-radius: var(--r-control);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-tertiary);
-  background-color: var(--bg-tertiary);
-}
-
-/* --- Mascot tips ---------------------------------------------------------- */
-
-.tips {
-  display: grid;
-  gap: 7px;
-  margin: 14px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tipsTitle {
-  margin-top: 18px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-quaternary);
-  text-align: center;
-}
-
-.tip {
+/* Stands in for the removed verify button while the correct code is being
+   "checked" — auto-submit has no button of its own to show a pending state on. */
+.otpStatus {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px 12px;
-  border-radius: var(--r-control);
-  font-size: 13px;
-  color: var(--text-secondary);
-  background-color: var(--glass-thin);
-  box-shadow: inset 0 0 0 1px var(--glass-hairline);
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 610;
+  color: var(--text-tertiary);
 }
 
-.tipIndex {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 19px;
-  height: 19px;
-  border-radius: 7px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-brand-600);
-  background-color: var(--color-brand-50);
+/* --- Spinner ----------------------------------------------------------------- */
+
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  animation: spin 0.7s linear infinite;
 }
 
-:root[data-theme='dark'] .tipIndex {
-  color: var(--color-brand-300);
-  background-color: rgba(27 94 228 / 0.24);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .tipIndex {
-    color: var(--color-brand-300);
-    background-color: rgba(27 94 228 / 0.24);
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -179,19 +142,20 @@
 }
 
 .otpBox {
+  /* Round, and no backdrop-filter of its own — see the note on .inputWrap
+     in glass.module.css: a second, nested backdrop-filter is a known
+     WebKit/Chromium bug that can eat touch input on real phones. */
   width: 100%;
-  height: 56px;
+  aspect-ratio: 1;
   padding: 0;
   text-align: center;
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 660;
   color: var(--text-primary);
   border: 0;
-  border-radius: var(--r-control);
+  border-radius: 999px;
   background-color: var(--glass-thick);
   box-shadow: var(--glass-inner), inset 0 0 0 1px var(--glass-hairline);
-  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
-  backdrop-filter: blur(18px) saturate(var(--glass-sat));
   outline: none;
   transition: box-shadow 180ms ease, transform 180ms ease;
 }
@@ -201,13 +165,10 @@
   transform: translateY(-1px);
 }
 
-.otpBox[data-invalid='true'] {
-  box-shadow: var(--glass-inner), inset 0 0 0 1.5px var(--border-error);
+.otpBox:disabled {
+  opacity: 0.6;
 }
 
-.footer {
-  margin-top: 18px;
-  font-size: 11.5px;
-  color: var(--text-quaternary);
-  text-align: center;
+.otpBox[data-invalid='true'] {
+  box-shadow: var(--glass-inner), inset 0 0 0 1.5px var(--border-error);
 }

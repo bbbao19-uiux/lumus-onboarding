@@ -1,17 +1,16 @@
 'use client'
 
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 import { Badge, GlassButton, GlassCard } from '@/components/glass/Glass'
 import { WorkspaceShell } from '@/components/shell/WorkspaceShell'
 import { useI18n } from '@/lib/i18n/I18nProvider'
 import { CalendarIcon, GmailIcon, JiraIcon } from '@/lib/tools'
 import {
   AGENDA,
-  FOCUS_SERIES,
   MAILBOX,
   SPRINT,
   SPRINT_SUMMARY,
-  WEEKDAYS,
   WEEK_STATS,
   localize,
   type Priority,
@@ -44,6 +43,37 @@ function SparkIcon({ size = 16 }: { size?: number }) {
   )
 }
 
+/**
+ * Hides the floating "brief me" button while scrolling down (so it doesn't
+ * sit over content), reveals it again on any upward scroll, and always shows
+ * it once the page is scrolled to (or near) the bottom.
+ */
+function useAutoHideOnScroll() {
+  const [hidden, setHidden] = useState(false)
+
+  useEffect(() => {
+    let lastY = window.scrollY
+
+    const onScroll = () => {
+      const y = window.scrollY
+      const atBottom = y + window.innerHeight >= document.documentElement.scrollHeight - 32
+      const delta = y - lastY
+      lastY = y
+
+      if (atBottom || delta < -6) {
+        setHidden(false)
+      } else if (delta > 6 && y > 48) {
+        setHidden(true)
+      }
+    }
+
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  return hidden
+}
+
 function ChevronIcon() {
   return (
     <svg
@@ -67,6 +97,7 @@ function ChevronIcon() {
 
 export default function DashboardPage() {
   const { t, locale } = useI18n()
+  const hideBriefCta = useAutoHideOnScroll()
 
   const priorityLabel: Record<Priority, string> = {
     high: t.dashboard.priorityHigh,
@@ -83,7 +114,7 @@ export default function DashboardPage() {
 
   const statLabel = {
     statMeetings: t.dashboard.statMeetings,
-    statFocus: t.dashboard.statFocus,
+    statTasks: t.dashboard.statTasks,
     statTickets: t.dashboard.statTickets,
     statUnread: t.dashboard.statUnread,
   } as const
@@ -108,7 +139,6 @@ export default function DashboardPage() {
   ]
 
   const sprintPercent = Math.round((SPRINT_SUMMARY.completed / SPRINT_SUMMARY.total) * 100)
-  const peakFocus = Math.max(...FOCUS_SERIES)
   const highPriorityMail = MAILBOX.filter((mail) => mail.priority === 'high').length
 
   return (
@@ -123,12 +153,6 @@ export default function DashboardPage() {
               {highPriorityMail} {t.dashboard.priorityHigh}
             </Badge>
           </div>
-          <Link href={`/chat?q=${encodeURIComponent(t.dashboard.qaBriefPrompt)}`}>
-            <GlassButton variant="primary" full className={styles.briefBtn}>
-              <SparkIcon size={17} />
-              {t.dashboard.briefCta}
-            </GlassButton>
-          </Link>
         </section>
 
         <div className={styles.stats}>
@@ -258,36 +282,6 @@ export default function DashboardPage() {
 
         <GlassCard>
           <div className={styles.sectionHead}>
-            <span className={styles.sectionIcon}>
-              <SparkIcon />
-            </span>
-            <div>
-              <div className={styles.sectionTitle}>{t.dashboard.report}</div>
-              <div className={styles.sectionSub}>{t.dashboard.statFocus}</div>
-            </div>
-          </div>
-
-          <div className={styles.chart}>
-            {FOCUS_SERIES.map((hours, index) => (
-              <div key={index} className={styles.bar}>
-                <span className={styles.barValue}>{hours}</span>
-                <span
-                  className={styles.barFill}
-                  style={{
-                    height: `${(hours / peakFocus) * 100}%`,
-                    animationDelay: `${index * 70}ms`,
-                  }}
-                />
-                <span className={styles.barLabel}>
-                  {localize(WEEKDAYS[index] ?? { vi: '', en: '' }, locale)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </GlassCard>
-
-        <GlassCard>
-          <div className={styles.sectionHead}>
             <div className={styles.sectionTitle}>{t.dashboard.quickActions}</div>
           </div>
           <div className={styles.quickList}>
@@ -308,6 +302,17 @@ export default function DashboardPage() {
           </div>
         </GlassCard>
       </div>
+
+      <Link
+        href={`/chat?q=${encodeURIComponent(t.dashboard.qaBriefPrompt)}`}
+        className={styles.briefFabWrap}
+        data-hidden={hideBriefCta}
+      >
+        <GlassButton variant="primary" size="lg" full>
+          <SparkIcon size={17} />
+          {t.dashboard.briefCta}
+        </GlassButton>
+      </Link>
     </WorkspaceShell>
   )
 }

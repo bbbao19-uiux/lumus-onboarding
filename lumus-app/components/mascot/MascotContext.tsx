@@ -11,6 +11,23 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 import type { ToolKey } from '@/lib/tools'
+import { useI18n } from '@/lib/i18n/I18nProvider'
+import type { EyeExpression } from './markPaths'
+
+/** How long Lumi goes untouched before dozing off. */
+const IDLE_SLEEP_MS = 10000
+/** While idle and not yet asleep, how often the check-in face changes. */
+const IDLE_CYCLE_MS = 3000
+/**
+ * The faces Lumi cycles through while checking whether anyone's still there.
+ * Exported so a screen that wants to nudge the same cycle by hand (a mascot
+ * tap, say) advances through the same three faces rather than a second list.
+ */
+export const IDLE_CYCLE_EXPRESSIONS: readonly EyeExpression[] = [
+  'neutral',
+  'attentive',
+  'unimpressed',
+]
 
 /**
  * Moods split into two layers:
@@ -30,15 +47,30 @@ type MascotValue = {
   mood: Mood
   baseMood: BaseMood
   setBaseMood: (mood: BaseMood) => void
-  /** Show a reaction for `ms`, then fall back to the base mood. */
-  pulse: (mood: OverrideMood, ms?: number) => void
-  /** Viewport-space point the mascot should look at; null means "follow the cursor". */
-  lookPoint: LookPoint | null
-  setLookPoint: (point: LookPoint | null) => void
+  /**
+   * Show a reaction for `ms`, then fall back to the base mood. Pass `null` to
+   * hold the reaction until something else changes it — used by screens whose
+   * whole point is a sustained mood, rather than a blip on interaction.
+   */
+  pulse: (mood: OverrideMood, ms?: number | null) => void
+  /** Drop the reaction now and fall back to the base mood — the release valve for a held `pulse`. */
+  clearOverride: () => void
+  /**
+   * A transient eye shape from the 16-state library, layered over whatever
+   * mood is running. This is the cheap way to give a one-off reaction its own
+   * face (`laughing` for a combo, `confused` when a tool stalls) without
+   * minting a whole new mood: the library's CSS already exists, and because
+   * it keys off `data-expression` it wins over the mood's own eye rule on
+   * source order while leaving the body — bob, tint, sparkles — to the mood.
+   */
+  expression: EyeExpression | null
+  /** Show one library expression for `ms`; `null` holds it until cleared. */
+  express: (expression: EyeExpression | null, ms?: number | null) => void
   activeTool: ToolKey | null
   setActiveTool: (tool: ToolKey | null) => void
   speech: string | null
-  say: (line: string, ms?: number) => void
+  /** Show a speech bubble for `ms`; `null` keeps it up until replaced or cleared. */
+  say: (line: string | null, ms?: number | null) => void
   /** Live viewport centre of the rendered mascot — used to draw connection beams. */
   anchorRef: React.RefObject<LookPoint | null>
   reportAnchor: (point: LookPoint | null) => void
@@ -58,72 +90,84 @@ function isTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElement 
   return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
 }
 
-let measureCanvas: HTMLCanvasElement | null = null
-
-/**
- * Best-effort viewport position of the caret inside a text field, so the eyes
- * track the text being typed rather than the middle of the box.
- */
-function caretPoint(el: HTMLInputElement | HTMLTextAreaElement): LookPoint {
-  const rect = el.getBoundingClientRect()
-  const fallback = { x: rect.left + Math.min(24, rect.width / 2), y: rect.top + rect.height / 2 }
-
-  measureCanvas ??= document.createElement('canvas')
-  const ctx = measureCanvas.getContext('2d')
-  if (!ctx) return fallback
-
-  let caret: number
-  try {
-    // selectionStart throws on input types that do not support selection.
-    caret = el.selectionStart ?? el.value.length
-  } catch {
-    caret = el.value.length
-  }
-
-  const style = window.getComputedStyle(el)
-  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  const visible =
-    el instanceof HTMLInputElement && el.type === 'password'
-      ? '•'.repeat(caret)
-      : el.value.slice(0, caret)
-
-  const left = rect.left + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.paddingLeft) || 0)
-  const right = rect.right - (parseFloat(style.paddingRight) || 0)
-  const x = Math.min(left + ctx.measureText(visible).width - el.scrollLeft, right)
-
-  return { x, y: rect.top + rect.height / 2 }
-}
-
-export function MascotProvider({ children }: { children: ReactNode }) {
+export function MascotProvider({
+  children,
+  /**
+   * Off for previews that drive `baseMood`/`expression` directly to hold one
+   * state on screen (the mascot gallery) — the check-in cycle below writes to
+   * the same `expression` state every few seconds and would fight a state
+   * the caller means to keep fixed.
+   */
+  idleCheckIn = true,
+}: {
+  children: ReactNode
+  idleCheckIn?: boolean
+}) {
+  const { t } = useI18n()
   const [baseMood, setBaseMoodState] = useState<BaseMood>('idle')
   const [override, setOverride] = useState<OverrideMood | null>(null)
-  const [lookPoint, setLookPoint] = useState<LookPoint | null>(null)
   const [activeTool, setActiveTool] = useState<ToolKey | null>(null)
   const [speech, setSpeech] = useState<string | null>(null)
+  const [expression, setExpression] = useState<EyeExpression | null>(null)
 
   const anchorRef = useRef<LookPoint | null>(null)
   const overrideTimer = useRef<number | null>(null)
   const speechTimer = useRef<number | null>(null)
+  const expressionTimer = useRef<number | null>(null)
   /** Base mood the focus watcher owns, so app-driven moods are not clobbered. */
   const focusOwned = useRef(false)
+  /**
+   * The current base mood mirrored into a ref, so the idle timer can read it
+   * without the effect re-arming — and so resetting the countdown — every time
+   * the mood changes.
+   */
+  const baseMoodRef = useRef<BaseMood>(baseMood)
+  baseMoodRef.current = baseMood
+  /** True only while the idle timer is the reason the mascot is `sleeping`. */
+  const asleepRef = useRef(false)
+  /** Moods that mean work is in flight; never doze off out of one of these. */
+  const busyMoodsRef = useRef<ReadonlySet<BaseMood>>(
+    new Set<BaseMood>(['thinking', 'working', 'watching', 'shy']),
+  )
 
   const setBaseMood = useCallback((mood: BaseMood) => {
     focusOwned.current = false
     setBaseMoodState(mood)
   }, [])
 
-  const pulse = useCallback((mood: OverrideMood, ms = 1600) => {
+  const pulse = useCallback((mood: OverrideMood, ms: number | null = 1600) => {
     if (overrideTimer.current !== null) window.clearTimeout(overrideTimer.current)
+    overrideTimer.current = null
     setOverride(mood)
+    if (ms === null) return
     overrideTimer.current = window.setTimeout(() => {
       setOverride(null)
       overrideTimer.current = null
     }, ms)
   }, [])
 
-  const say = useCallback((line: string, ms = 2200) => {
+  const clearOverride = useCallback(() => {
+    if (overrideTimer.current !== null) window.clearTimeout(overrideTimer.current)
+    overrideTimer.current = null
+    setOverride(null)
+  }, [])
+
+  const express = useCallback((next: EyeExpression | null, ms: number | null = 1600) => {
+    if (expressionTimer.current !== null) window.clearTimeout(expressionTimer.current)
+    expressionTimer.current = null
+    setExpression(next)
+    if (next === null || ms === null) return
+    expressionTimer.current = window.setTimeout(() => {
+      setExpression(null)
+      expressionTimer.current = null
+    }, ms)
+  }, [])
+
+  const say = useCallback((line: string | null, ms: number | null = 2200) => {
     if (speechTimer.current !== null) window.clearTimeout(speechTimer.current)
+    speechTimer.current = null
     setSpeech(line)
+    if (line === null || ms === null) return
     speechTimer.current = window.setTimeout(() => {
       setSpeech(null)
       speechTimer.current = null
@@ -138,48 +182,36 @@ export function MascotProvider({ children }: { children: ReactNode }) {
     () => () => {
       if (overrideTimer.current !== null) window.clearTimeout(overrideTimer.current)
       if (speechTimer.current !== null) window.clearTimeout(speechTimer.current)
+      if (expressionTimer.current !== null) window.clearTimeout(expressionTimer.current)
     },
     [],
   )
 
   // --- Focus watcher: the mascot reacts to whatever field you are in ---------
   useEffect(() => {
-    let tracked: HTMLInputElement | HTMLTextAreaElement | null = null
-
-    const track = () => {
-      if (!tracked) return
-      setLookPoint(caretPoint(tracked))
-    }
-
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target
       if (!(target instanceof Element)) return
 
       if (isSecretField(target)) {
-        tracked = null
         focusOwned.current = true
         setBaseMoodState('shy')
-        setLookPoint(null)
         return
       }
 
       if (isTextField(target)) {
-        tracked = target
         focusOwned.current = true
         setBaseMoodState('watching')
-        track()
         return
       }
 
       if (focusOwned.current) {
         focusOwned.current = false
         setBaseMoodState('idle')
-        setLookPoint(null)
       }
     }
 
     const onFocusOut = () => {
-      tracked = null
       // Let the next focusin (if any) win before falling back to idle.
       window.setTimeout(() => {
         const active = document.activeElement
@@ -187,28 +219,93 @@ export function MascotProvider({ children }: { children: ReactNode }) {
         if (!focusOwned.current) return
         focusOwned.current = false
         setBaseMoodState('idle')
-        setLookPoint(null)
       }, 0)
     }
 
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
-    document.addEventListener('input', track, true)
-    document.addEventListener('keyup', track, true)
-    document.addEventListener('click', track, true)
-    window.addEventListener('scroll', track, true)
-    window.addEventListener('resize', track)
 
     return () => {
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
-      document.removeEventListener('input', track, true)
-      document.removeEventListener('keyup', track, true)
-      document.removeEventListener('click', track, true)
-      window.removeEventListener('scroll', track, true)
-      window.removeEventListener('resize', track)
     }
   }, [])
+
+  // --- Idle: Lumi checks in, then dozes off when left alone ------------------
+  // Registered from the provider rather than a screen so every route gets it.
+  // While idle Lumi cycles through a few "still there?" faces every few
+  // seconds with an occasional line, then — genuinely unanswered — falls
+  // asleep. Falling asleep is a base-mood change, not an expression:
+  // `sleeping` already owns a whole look (eyes shut, lids, drifting zzz,
+  // slower float), so the cycling expression is cleared first.
+  //
+  // Only ever touches the mood/expression it set itself, so a screen that is
+  // mid-request (`thinking`/`working`) is never yanked awake or put under.
+  useEffect(() => {
+    if (!idleCheckIn) return
+
+    let sleepTimer = 0
+    let cycleTimer = 0
+    let cycleIndex = 0
+
+    const stopCycle = () => {
+      window.clearInterval(cycleTimer)
+      cycleTimer = 0
+    }
+
+    const wake = () => {
+      stopCycle()
+      setExpression(null)
+      if (!asleepRef.current) return
+      asleepRef.current = false
+      setBaseMoodState('idle')
+    }
+
+    const startCycle = () => {
+      cycleIndex = 0
+      setExpression(IDLE_CYCLE_EXPRESSIONS[0] ?? null)
+      say(t.mascot.idle[Math.floor(Math.random() * t.mascot.idle.length)] ?? null)
+      cycleTimer = window.setInterval(() => {
+        // Re-checked every tick, not only when the cycle is armed: a request
+        // started *after* arming would otherwise keep having its thinking
+        // squint overwritten by a check-in face every few seconds.
+        if (busyMoodsRef.current.has(baseMoodRef.current)) return
+        cycleIndex = (cycleIndex + 1) % IDLE_CYCLE_EXPRESSIONS.length
+        setExpression(IDLE_CYCLE_EXPRESSIONS[cycleIndex] ?? null)
+      }, IDLE_CYCLE_MS)
+    }
+
+    const arm = () => {
+      window.clearTimeout(sleepTimer)
+      stopCycle()
+      if (busyMoodsRef.current.has(baseMoodRef.current)) return
+
+      startCycle()
+      sleepTimer = window.setTimeout(() => {
+        if (busyMoodsRef.current.has(baseMoodRef.current)) return
+        stopCycle()
+        setExpression(null)
+        asleepRef.current = true
+        setBaseMoodState('sleeping')
+      }, IDLE_SLEEP_MS)
+    }
+
+    const onActivity = () => {
+      wake()
+      arm()
+    }
+
+    arm()
+    document.addEventListener('pointerdown', onActivity)
+    document.addEventListener('keydown', onActivity)
+
+    return () => {
+      window.clearTimeout(sleepTimer)
+      stopCycle()
+      document.removeEventListener('pointerdown', onActivity)
+      document.removeEventListener('keydown', onActivity)
+    }
+  }, [idleCheckIn, say, t.mascot.idle])
 
   const value = useMemo<MascotValue>(
     () => ({
@@ -216,8 +313,9 @@ export function MascotProvider({ children }: { children: ReactNode }) {
       baseMood,
       setBaseMood,
       pulse,
-      lookPoint,
-      setLookPoint,
+      clearOverride,
+      expression,
+      express,
       activeTool,
       setActiveTool,
       speech,
@@ -225,7 +323,19 @@ export function MascotProvider({ children }: { children: ReactNode }) {
       anchorRef,
       reportAnchor,
     }),
-    [override, baseMood, setBaseMood, pulse, lookPoint, activeTool, speech, say, reportAnchor],
+    [
+      override,
+      baseMood,
+      setBaseMood,
+      pulse,
+      clearOverride,
+      expression,
+      express,
+      activeTool,
+      speech,
+      say,
+      reportAnchor,
+    ],
   )
 
   return <MascotContext.Provider value={value}>{children}</MascotContext.Provider>

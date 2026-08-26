@@ -37,12 +37,15 @@
   --glass-blur-chrome: 34px;
   --glass-sat: 180%;
 
-  /* Page ground. Warm neutral, not blue. */
-  --canvas: #f4f4f5;
-  --canvas-deep: #ececee;
-  /* Exactly one brand-tinted bloom, sitting behind the mascot. */
-  --bloom-brand: rgba(27 94 228 / 0.16);
-  --bloom-neutral: rgba(9 12 20 / 0.05);
+  /* Page ground. Warm off-white from the supplied "Light Weave" recipe —
+     deliberately not a neutral grey, so the cool lattice and the two blooms
+     have something to sit on rather than cancelling against it. */
+  --canvas: #faf8f2;
+  --canvas-deep: #f2efe7;
+  /* The ground's three "Light Weave" layers. */
+  --lattice: rgba(14 165 233 / 0.08);
+  --bloom-sky: rgba(56 189 248 / 0.25);
+  --bloom-indigo: rgba(99 102 241 / 0.15);
 
   /* Radii — concentric, capsule-leaning. */
   --r-chip: 999px;
@@ -58,7 +61,19 @@
   --mascot-c1: #019efd;
   --mascot-c2: #0060fc;
   --mascot-eye: #ffffff;
-  --mascot-eye-glow: #ddf6ff;
+  --mascot-eye-glow: #e4f0ff;
+  /*
+   * The halo behind the white eye core — the "neon" part. Two constraints
+   * fight here and this value is where they balance:
+   *   - Hue stays in the body artwork's own blue family
+   *     (`--mascot-a1`..`--mascot-c2` run #48dbfd..#001cf8). The old
+   *     turquoise #2fe3ff read as a separate teal ring sitting on the
+   *     royal-blue body rather than light spilling out of it.
+   *   - Luminance has to stay clearly above the body's, or the bloom simply
+   *     vanishes into it — a mid-blue like #4aa8ff disappears entirely.
+   * So: same family, but pale and bright enough to read as emitted light.
+   */
+  --mascot-eye-neon: #7cc4ff;
   --mascot-pupil: #1a3a5c;
 }
 
@@ -83,8 +98,12 @@
 
   --canvas: #0b0b0d;
   --canvas-deep: #131316;
-  --bloom-brand: rgba(72 126 234 / 0.2);
-  --bloom-neutral: rgba(255 255 255 / 0.04);
+  /* Same structure as light, pitched down: the lattice has to stay readable
+     against near-black without turning into a glowing grid, and the blooms
+     carry more alpha because there is far less ground luminance to tint. */
+  --lattice: rgba(56 189 248 / 0.07);
+  --bloom-sky: rgba(56 189 248 / 0.2);
+  --bloom-indigo: rgba(99 102 241 / 0.22);
 
   --mascot-pupil: #0d2036;
 }
@@ -111,8 +130,9 @@
 
     --canvas: #0b0b0d;
     --canvas-deep: #131316;
-    --bloom-brand: rgba(72 126 234 / 0.2);
-    --bloom-neutral: rgba(255 255 255 / 0.04);
+    --lattice: rgba(56 189 248 / 0.07);
+    --bloom-sky: rgba(56 189 248 / 0.2);
+    --bloom-indigo: rgba(99 102 241 / 0.22);
 
     --mascot-pupil: #0d2036;
   }

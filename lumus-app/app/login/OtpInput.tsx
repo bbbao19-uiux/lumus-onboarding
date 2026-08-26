@@ -8,6 +8,7 @@ export type OtpInputProps = {
   onChange: (next: string) => void
   length?: number
   invalid?: boolean
+  disabled?: boolean
   autoFocus?: boolean
   label: string
 }
@@ -21,6 +22,7 @@ export function OtpInput({
   onChange,
   length = 6,
   invalid = false,
+  disabled = false,
   autoFocus = false,
   label,
 }: OtpInputProps) {
@@ -36,6 +38,16 @@ export function OtpInput({
     onChange(chars.join('').replace(/\s+$/, ''))
   }
 
+  /** Spread consecutive digits across boxes starting at `index`, then focus past the last one filled. */
+  const distribute = (index: number, digits: string) => {
+    const chars = value.padEnd(length, ' ').split('')
+    for (let i = 0; i < digits.length && index + i < length; i += 1) {
+      chars[index + i] = digits[i] ?? ' '
+    }
+    onChange(chars.join('').replace(/\s+$/, ''))
+    focusBox(index + digits.length)
+  }
+
   return (
     <div className={styles.otpGrid} role="group" aria-label={label}>
       {Array.from({ length }, (_, index) => (
@@ -47,6 +59,7 @@ export function OtpInput({
           className={styles.otpBox}
           data-secret="true"
           data-invalid={invalid}
+          disabled={disabled}
           inputMode="numeric"
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
           maxLength={1}
@@ -54,9 +67,16 @@ export function OtpInput({
           autoFocus={autoFocus && index === 0}
           value={value[index] ?? ''}
           onChange={(event) => {
-            const digit = event.target.value.replace(/\D/g, '').slice(-1)
-            setChar(index, digit)
-            if (digit) focusBox(index + 1)
+            const digits = event.target.value.replace(/\D/g, '')
+            // SMS-code autofill on some mobile browsers ignores maxLength and
+            // drops the whole code into whichever box is focused; treat that
+            // the same as a paste instead of keeping only its first digit.
+            if (digits.length > 1) {
+              distribute(index, digits.slice(0, length - index))
+              return
+            }
+            setChar(index, digits)
+            if (digits) focusBox(index + 1)
           }}
           onKeyDown={(event) => {
             if (event.key === 'Backspace' && !value[index]) {

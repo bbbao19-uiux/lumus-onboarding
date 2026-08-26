@@ -121,14 +121,6 @@ export function GlassField({
   )
 }
 
-export function FieldAdornment({
-  className,
-  type = 'button',
-  ...rest
-}: ComponentPropsWithRef<'button'>) {
-  return <button type={type} className={cx(styles.adornment, className)} {...rest} />
-}
-
 /* --- Segmented control ---------------------------------------------------- */
 
 export type SegmentedOption<T extends string> = {

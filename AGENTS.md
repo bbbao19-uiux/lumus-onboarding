@@ -47,7 +47,12 @@ npm --prefix lumus-app run build
 npm --prefix lumus-app run dev
 ```
 
-`dev` serves on port 3100.
+`dev` takes its port from `PORT`, defaulting to Next's own 3000 — it deliberately carries no `-p`
+flag, so the harness can assign a free port. `.claude/launch.json` asks for 3100 with
+`"autoPort": true`, which means `preview_start` uses 3100 when it is free and picks another port when
+it is not (a second chat's server, say) rather than failing. Nothing here needs a fixed port: the app
+is entirely fixture data, with no OAuth callback, webhook or CORS origin to match. Set `PORT`
+explicitly if you do need a specific one.
 
 **Never run `next build` while `next dev` is running against the same output directory** — the
 production build overwrites the chunks the dev server holds in memory and every route starts
@@ -56,6 +61,25 @@ returning 500 (`Cannot find module './NNN.js'`) until `.next` is deleted. `next.
 
 ```bash
 cd lumus-app && NEXT_DIST_DIR=.next-build npx next build
+```
+
+**The dev webpack cache can also corrupt itself on its own**, with no second server involved — seen
+more than once under rapid repeated edits on this Windows setup. Symptoms: `/chat` (or any route)
+500s with a webpack/SWC error (`invalid code lengths set`, `__webpack_modules__[moduleId] is not a
+function`, or a parse error pointing at code that does not match what is actually on disk). Confirm
+with `Read` that the source file is correct and `tsc --noEmit` passes before assuming the code is at
+fault — if both check out, the cache is lying, not the file. Recovery is the same either way: stop the
+dev server, `rm -rf lumus-app/.next`, start it again.
+
+**In dev the document sometimes holds two copies of the app**: an orphaned server-rendered tree with
+no React fibers attached, plus the live hydrated tree as the *last* `<body>` child. The dead copy is
+0×0 and invisible to a user, but `document.querySelector` returns it first, so scripted clicks and
+DOM probes hit it and the page looks completely unhydrated. When driving the page from
+`javascript_tool`, scope queries to the tree React owns:
+
+```js
+const live = [...document.querySelectorAll('.phone')]
+  .find((n) => Object.getOwnPropertyNames(n).some((k) => k.startsWith('__react')))
 ```
 
 If `.next` has already been clobbered, the recovery is: stop the dev server, `rm -rf lumus-app/.next`,
