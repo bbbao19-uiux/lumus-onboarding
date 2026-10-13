@@ -1,0 +1,1060 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumus · Broadcast Drop</title>
+<style>
+  :root{
+    --brand:#1b5ee4;
+    --bg:#f4f6fb;
+    --surface:#ffffff;
+    --line:rgba(16,24,40,.10);
+    --text:#101828;
+    --text-2:#5b6478;
+    --text-3:#8a92a6;
+    --radius:16px;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+    --shadow-md:0 8px 24px rgba(16,24,40,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ============ workspace chrome ============ */
+  .topbar{
+    position:sticky;top:0;z-index:5;
+    display:flex;align-items:center;gap:14px;
+    padding:12px 24px;background:rgba(255,255,255,.82);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:-.3px}
+  .brand .dot{width:22px;height:22px;border-radius:7px;background:var(--brand)}
+  .nav{display:flex;gap:4px;margin-left:18px}
+  .nav a{
+    padding:6px 12px;border-radius:999px;font-size:13.5px;font-weight:600;
+    color:var(--text-2);text-decoration:none;
+  }
+  .nav a.active{background:rgba(27,94,228,.10);color:var(--brand)}
+  .top-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .avatar{
+    width:32px;height:32px;border-radius:50%;background:#22304a;color:#dbe7ff;
+    display:grid;place-items:center;font-size:12px;font-weight:700;
+  }
+
+  .page{max-width:1080px;margin:0 auto;padding:28px 24px 72px}
+  .page-head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.5px}
+  .sub{margin:0;color:var(--text-2);font-size:14px}
+
+  .btn{
+    font:inherit;font-size:14px;font-weight:650;cursor:pointer;
+    padding:11px 20px;border-radius:999px;border:1px solid transparent;
+    background:var(--brand);color:#fff;box-shadow:0 6px 18px rgba(27,94,228,.28);
+    transition:transform .12s ease, box-shadow .12s ease, opacity .12s ease;
+  }
+  .btn:hover{transform:translateY(-1px);box-shadow:0 10px 24px rgba(27,94,228,.34)}
+  .btn:active{transform:translateY(0)}
+  .btn:disabled{opacity:.55;cursor:default;transform:none;box-shadow:none}
+  .btn-ghost{
+    background:transparent;color:var(--text-2);border-color:var(--line);box-shadow:none;
+  }
+  .btn-ghost:hover{color:var(--text);box-shadow:none}
+  /* nút hiệu ứng phụ: cùng brand blue nhưng dạng viền, để nút chính vẫn nổi hơn */
+  .btn-alt{
+    background:rgba(27,94,228,.08);color:var(--brand);
+    border-color:rgba(27,94,228,.28);box-shadow:none;
+  }
+  .btn-alt:hover{background:rgba(27,94,228,.14);box-shadow:none}
+  .cta{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}
+
+  .grid{display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+  .card{
+    grid-column:span 4;background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--radius);padding:18px;box-shadow:var(--shadow-sm);
+  }
+  .card.wide{grid-column:span 8}
+  .card h3{margin:0 0 4px;font-size:14px;letter-spacing:-.1px}
+  .kpi{font-size:30px;font-weight:800;letter-spacing:-1px;margin:6px 0 2px}
+  .muted{color:var(--text-3);font-size:12.5px}
+  .bar{height:6px;border-radius:3px;background:rgba(16,24,40,.07);overflow:hidden;margin-top:12px}
+  .bar > i{display:block;height:100%;background:var(--brand);border-radius:3px}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+  .row:first-of-type{border-top:0}
+  .row .ico{width:30px;height:30px;border-radius:9px;background:rgba(27,94,228,.10);display:grid;place-items:center;font-size:13px}
+  .row .t{font-size:13.5px;font-weight:600}
+  .row .s{font-size:12px;color:var(--text-3)}
+  .row .tag{margin-left:auto;font-size:11px;font-weight:700;color:var(--text-2);
+    background:rgba(16,24,40,.05);padding:3px 9px;border-radius:999px}
+  @media (max-width:820px){
+    .card,.card.wide{grid-column:span 12}
+    .nav{display:none}
+  }
+
+  /* ============ overlay ============ */
+  .overlay{
+    position:fixed;inset:0;z-index:50;display:none;overflow:hidden;
+
+    /* nhịp của màn mở — mỗi kiểu hiệu ứng ghi đè lại bộ biến này */
+    --drop-dur:1.35s;   /* thời gian một thẻ rơi        */
+    --d3:1.02s;         /* thẻ đáy bắt đầu rơi          */
+    --d2:1.30s;         /* thẻ giữa                     */
+    --d1:1.58s;         /* thẻ trên cùng                */
+    --t-scrim:2.9s;     /* nền tối dần trong bao lâu    */
+    --t-ui:2.9s;        /* nút điều hướng hiện ra lúc nào */
+  }
+  .overlay.on{display:block}
+  /* vệt sáng nhanh và gọn hơn tên lửa nên toàn bộ nhịp co lại */
+  .overlay.mode-streak{
+    --drop-dur:1.02s;
+    --d3:0.62s;
+    --d2:0.80s;
+    --d1:0.98s;
+    --t-scrim:2s;
+    --t-ui:2.05s;
+  }
+  /* loa thông báo: icon loa phồng lên kèm chữ, giữ 1s rồi mới biến mất, tối màn và thả thẻ */
+  .overlay.mode-speaker{
+    --drop-dur:0.95s;
+    --d3:2.34s;
+    --d2:2.51s;
+    --d1:2.69s;
+    --t-scrim:0.75s;
+    --t-scrim-delay:2.34s;
+    --t-ui:3.74s;
+    /* tâm loa — thẻ sinh ra ở đây rồi rơi thẳng xuống giữa màn hình (50vh) */
+    --announce-y:9vh;
+    --announce-lift:calc(var(--announce-y) - 50vh);
+  }
+
+  /* nền tối dần suốt từ lúc hiệu ứng bắt đầu đến khi thẻ thả xong, không tối phựt ngay */
+  .scrim{
+    position:absolute;inset:0;z-index:0;
+    background:rgba(8,10,16,.62);
+    backdrop-filter:blur(7px) saturate(.85);-webkit-backdrop-filter:blur(7px) saturate(.85);
+    opacity:0;
+  }
+  .overlay.on .scrim{animation:dim var(--t-scrim) ease-out var(--t-scrim-delay,0s) both}
+  @keyframes dim{from{opacity:0}to{opacity:1}}
+
+  .overlay-close{
+    position:absolute;top:18px;right:20px;z-index:3;
+    font:inherit;font-size:13px;font-weight:600;cursor:pointer;
+    color:#cbd3e2;background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 15px;
+    backdrop-filter:blur(8px);
+  }
+  .overlay-close:hover{color:#fff;background:rgba(255,255,255,.16)}
+
+  /* ---- rocket flight: 3s ---- */
+  .flight{
+    /* khai báo ở đây để cả .flight (keyframe fly) lẫn .rocket cùng đọc được */
+    --rw:min(180px,23vw);
+    --trail-len:calc(var(--rw)*2.6);
+    position:absolute;top:6%;left:0;width:100%;pointer-events:none;z-index:2;
+    display:none;
+  }
+  .overlay.mode-rocket .flight{display:block}
+  .overlay.on.mode-rocket .flight{animation:fly 3s cubic-bezier(.36,.06,.55,.98) both}
+  /* điểm cuối phải xa hơn chiều dài vệt lửa, nếu không vệt lửa còn đọng lại trên màn hình */
+  @keyframes fly{
+    0%  {transform:translateX(-46vw);opacity:1}
+    92% {opacity:1}
+    100%{transform:translateX(calc(100vw + var(--trail-len)));opacity:0}
+  }
+  .rocket{
+    position:relative;width:var(--rw);
+    filter:drop-shadow(0 12px 24px rgba(0,0,0,.45));
+  }
+
+  /* ---- vệt lửa kéo dài phía sau ---- */
+  .trail{position:absolute;top:50%;right:96%;pointer-events:none}
+  .trail span{
+    position:absolute;right:0;top:50%;display:block;
+    transform-origin:100% 50%;
+    clip-path:polygon(100% 0,100% 100%,0 50%);
+    border-radius:2px;
+  }
+  .trail .t-outer{
+    width:calc(var(--rw)*2.5);height:calc(var(--rw)*.19);margin-top:calc(var(--rw)*-.095);
+    background:linear-gradient(to left,rgba(216,31,38,.85),rgba(216,31,38,.45) 45%,rgba(216,31,38,0));
+    filter:blur(7px);
+    animation:trailPulse .5s ease-in-out infinite alternate;
+  }
+  .trail .t-mid{
+    width:calc(var(--rw)*1.55);height:calc(var(--rw)*.105);margin-top:calc(var(--rw)*-.0525);
+    background:linear-gradient(to left,rgba(249,115,22,.95),rgba(249,115,22,.5) 50%,rgba(249,115,22,0));
+    filter:blur(4px);
+    animation:trailPulse .34s ease-in-out infinite alternate-reverse;
+  }
+  .trail .t-core{
+    width:calc(var(--rw)*.85);height:calc(var(--rw)*.05);margin-top:calc(var(--rw)*-.025);
+    background:linear-gradient(to left,rgba(255,235,150,1),rgba(255,217,61,.85) 45%,rgba(255,217,61,0));
+    filter:blur(2px);
+    animation:trailPulse .22s ease-in-out infinite alternate;
+  }
+  @keyframes trailPulse{
+    from{transform:scaleX(.82) scaleY(.88);opacity:.75}
+    to  {transform:scaleX(1.06) scaleY(1.08);opacity:1}
+  }
+  .overlay.on.mode-rocket .rocket{animation:bob 3s ease-in-out both}
+  @keyframes bob{
+    0%  {transform:translateY(6px)  rotate(-3deg)}
+    30% {transform:translateY(-14px) rotate(1deg)}
+    40% {transform:translateY(2px)   rotate(4deg)}   /* giật khi nhả hàng */
+    55% {transform:translateY(-6px)  rotate(2deg)}
+    65% {transform:translateY(4px)   rotate(4deg)}
+    100%{transform:translateY(-18px) rotate(-2deg)}
+  }
+  .rocket svg{display:block;width:100%;height:auto}
+  /* lửa nhấp nháy đỏ - vàng */
+  .rocket .fire{transform-origin:400px 312px;animation:flicker .11s steps(2,end) infinite alternate}
+  @keyframes flicker{
+    from{transform:scaleX(.88) scaleY(.96);opacity:.9}
+    to  {transform:scaleX(1.1) scaleY(1.04);opacity:1}
+  }
+
+  /* ============ hiệu ứng 2: vệt sáng trừu tượng ============ */
+  .streak{
+    --sw:min(560px,64vw);              /* chiều dài vệt   */
+    position:absolute;top:16%;left:0;width:100%;
+    pointer-events:none;z-index:2;display:none;
+  }
+  .overlay.mode-streak .streak{display:block}
+  .overlay.on.mode-streak .streak{animation:sweep 1.6s cubic-bezier(.33,0,.24,1) both}
+  @keyframes sweep{
+    0%  {transform:translateX(calc(-1 * var(--sw)));opacity:0}
+    12% {opacity:1}
+    82% {opacity:1}
+    100%{transform:translateX(calc(100vw + var(--sw)));opacity:0}
+  }
+
+  /* mốc rộng 0 để cả đầu vệt lẫn thân vệt neo vào cùng một điểm */
+  .streak-unit{position:absolute;left:0;top:0;width:0;height:0}
+
+  /* đầu vệt: điểm sáng trắng nóng, hơi giãn theo chiều bay */
+  .streak .head{
+    position:absolute;left:0;top:0;
+    width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;
+    background:radial-gradient(circle,#fff 0%,#dce9ff 38%,rgba(27,94,228,.85) 70%,rgba(27,94,228,0) 100%);
+    box-shadow:0 0 18px 5px rgba(27,94,228,.75),0 0 44px 14px rgba(27,94,228,.32);
+    animation:headPulse .28s ease-in-out infinite alternate;
+  }
+  @keyframes headPulse{
+    from{transform:scale(.86) scaleX(1.3)}
+    to  {transform:scale(1.14) scaleX(1.7)}
+  }
+  /* thân vệt: 3 lớp mảnh dần, vuốt nhọn về đuôi */
+  .streak span.tail{
+    position:absolute;right:0;top:0;display:block;
+    transform-origin:100% 50%;
+    clip-path:polygon(100% 0,100% 100%,0 50%);
+  }
+  .streak .t-glow{
+    width:var(--sw);height:26px;margin-top:-13px;
+    background:linear-gradient(to left,rgba(27,94,228,.6),rgba(27,94,228,.22) 46%,rgba(27,94,228,0));
+    filter:blur(9px);
+  }
+  .streak .t-mid{
+    width:calc(var(--sw)*.72);height:10px;margin-top:-5px;
+    background:linear-gradient(to left,rgba(120,175,255,.9),rgba(70,140,255,.4) 50%,rgba(70,140,255,0));
+    filter:blur(3px);
+  }
+  .streak .t-core{
+    width:calc(var(--sw)*.46);height:3px;margin-top:-1.5px;
+    background:linear-gradient(to left,#fff,rgba(220,235,255,.75) 40%,rgba(220,235,255,0));
+    filter:blur(1px);
+  }
+
+  /* quầng sáng bung ra ngay giữa màn hình — đúng lúc vệt sáng "nhả" thẻ */
+  .bloom{
+    position:absolute;left:50%;top:50%;z-index:1;
+    width:min(520px,86vw);aspect-ratio:1;margin:0;
+    transform:translate(-50%,-50%) scale(.2);
+    border-radius:50%;opacity:0;pointer-events:none;display:none;
+    background:radial-gradient(circle,rgba(27,94,228,.5) 0%,rgba(27,94,228,.22) 42%,rgba(27,94,228,0) 70%);
+  }
+  .overlay.mode-streak .bloom{display:block}
+  .overlay.on.mode-streak .bloom{animation:bloom .75s cubic-bezier(.2,.8,.3,1) .38s both}
+  @keyframes bloom{
+    0%  {opacity:0;transform:translate(-50%,-50%) scale(.2)}
+    28% {opacity:1}
+    100%{opacity:0;transform:translate(-50%,-50%) scale(2.3)}
+  }
+
+  /* ============ hiệu ứng 3: loa thông báo — icon loa phồng ra kèm chữ rồi biến mất trước khi thẻ rơi ============ */
+  .announce{
+    position:absolute;left:50%;top:var(--announce-y,16vh);z-index:2;
+    width:0;height:0;pointer-events:none;display:none;
+  }
+  .overlay.mode-speaker .announce{display:block}
+
+  /* box tròn chứa icon loa — translate dùng % nên luôn tự canh theo đúng tâm khi width phồng ra */
+  .announce-box{
+    position:absolute;left:0;top:0;transform:translate(-50%,-50%) scale(.35);
+    display:flex;align-items:center;height:64px;width:64px;border-radius:999px;
+    background:linear-gradient(135deg,#3b7dff,#1b5ee4);
+    box-shadow:0 14px 34px rgba(27,94,228,.5),0 0 0 1px rgba(255,255,255,.16) inset;
+    overflow:hidden;opacity:0;
+  }
+  .overlay.on.mode-speaker .announce-box{animation:announceBox 2.64s cubic-bezier(.32,.84,.32,1) both}
+  @keyframes announceBox{
+    0%  {opacity:0;transform:translate(-50%,-50%) scale(.35);width:64px}
+    9%  {opacity:1;transform:translate(-50%,-50%) scale(1.08);width:64px}
+    15% {transform:translate(-50%,-50%) scale(1);width:64px}
+    34% {transform:translate(-50%,-50%) scale(1);width:290px}
+    89% {opacity:1;transform:translate(-50%,-50%) scale(1);width:290px}
+    100%{opacity:0;transform:translate(-50%,-50%) scale(.92);width:290px}
+  }
+
+  .announce-icon{flex:none;width:64px;height:64px;display:grid;place-items:center;color:#fff}
+  .announce-icon svg{width:26px;height:26px;display:block}
+  /* sóng âm nhấp nháy như loa đang phát */
+  .announce-icon .wave{animation:wavePulse .6s ease-in-out infinite alternate}
+  .announce-icon .wave-2{animation-delay:.15s}
+  @keyframes wavePulse{from{opacity:.45}to{opacity:1}}
+
+  /* chữ chỉ lộ ra sau khi box đã phồng đủ rộng để chứa nó */
+  .announce-text{
+    flex:none;white-space:nowrap;color:#fff;font-size:14.5px;font-weight:700;
+    letter-spacing:-.1px;padding:0 22px 0 2px;opacity:0;transform:translateX(-6px);
+  }
+  .overlay.on.mode-speaker .announce-text{animation:announceTextIn .4s ease .94s both}
+  @keyframes announceTextIn{
+    from{opacity:0;transform:translateX(-6px)}
+    to  {opacity:1;transform:translateX(0)}
+  }
+
+  /* thẻ bật ra từ tâm loa rồi rơi thẳng xuống — không nghiêng, không lệch ngang */
+  .overlay.on.mode-speaker .s-3  {animation-name:adrop3}
+  .overlay.on.mode-speaker .s-2  {animation-name:adrop2}
+  .overlay.on.mode-speaker .cards{animation-name:adrop1}
+  @keyframes adrop3{
+    0%  {opacity:0;transform:translateY(var(--announce-lift,-41vh)) scale(.13)}
+    16% {opacity:1}
+    58% {opacity:1;transform:translateY(56px) scale(.94)}
+    78% {transform:translateY(28px) scale(.94)}
+    100%{opacity:1;transform:translateY(38px) scale(.94)}
+  }
+  @keyframes adrop2{
+    0%  {opacity:0;transform:translateY(var(--announce-lift,-41vh)) scale(.13)}
+    16% {opacity:1}
+    58% {opacity:1;transform:translateY(38px) scale(.97)}
+    78% {transform:translateY(10px) scale(.97)}
+    100%{opacity:1;transform:translateY(20px) scale(.97)}
+  }
+  @keyframes adrop1{
+    0%  {opacity:0;transform:translateY(var(--announce-lift,-41vh)) scale(.13)}
+    16% {opacity:1}
+    58% {opacity:1;transform:translateY(18px) scale(1)}
+    78% {transform:translateY(-9px) scale(1)}
+    100%{opacity:1;transform:translateY(0) scale(1)}
+  }
+
+  /* ---- broadcast deck ---- */
+  .deck{
+    position:absolute;left:50%;top:50%;z-index:1;
+    width:min(430px,88vw);transform:translate(-50%,-50%);
+  }
+  /* khung cố định: mọi broadcast dùng chung một kích thước, nội dung dài thì cuộn bên trong */
+  .stage{position:relative;height:min(520px,72vh)}
+
+  /* hai tờ phía sau: chỉ để ra dáng một chồng broadcast */
+  .sheet{
+    position:absolute;inset:0;opacity:0;border-radius:18px;
+    background:#0d1015;border:1px solid rgba(255,255,255,.07);
+    box-shadow:0 20px 44px rgba(0,0,0,.5);
+  }
+  .s-2{z-index:1;transform:translateY(20px) scale(.97)}
+  .s-3{z-index:0;transform:translateY(38px) scale(.94)}
+  .cards{position:absolute;inset:0;z-index:2;opacity:0}
+
+  .overlay.on .s-3  {animation:drop3 var(--drop-dur) cubic-bezier(.3,.85,.35,1) var(--d3) both}
+  .overlay.on .s-2  {animation:drop2 var(--drop-dur) cubic-bezier(.3,.85,.35,1) var(--d2) both}
+  .overlay.on .cards{animation:drop1 var(--drop-dur) cubic-bezier(.3,.85,.35,1) var(--d1) both}
+  @keyframes drop3{
+    0%  {opacity:0;transform:translateY(-58vh) scale(.62) rotate(-11deg)}
+    18% {opacity:1}
+    62% {opacity:1;transform:translateY(58px) scale(.94) rotate(3deg)}
+    80% {transform:translateY(28px) scale(.94) rotate(-1.5deg)}
+    100%{opacity:1;transform:translateY(38px) scale(.94) rotate(0deg)}
+  }
+  @keyframes drop2{
+    0%  {opacity:0;transform:translateY(-58vh) scale(.62) rotate(9deg)}
+    18% {opacity:1}
+    62% {opacity:1;transform:translateY(40px) scale(.97) rotate(-3deg)}
+    80% {transform:translateY(10px) scale(.97) rotate(1.5deg)}
+    100%{opacity:1;transform:translateY(20px) scale(.97) rotate(0deg)}
+  }
+  @keyframes drop1{
+    0%  {opacity:0;transform:translateY(-58vh) scale(.62) rotate(-8deg)}
+    18% {opacity:1}
+    62% {opacity:1;transform:translateY(20px) scale(1) rotate(3deg)}
+    80% {transform:translateY(-10px) scale(1) rotate(-1.5deg)}
+    100%{opacity:1;transform:translateY(0)    scale(1) rotate(0deg)}
+  }
+
+  /* ---- rút thẻ: thẻ cũ được rút ra, thẻ mới trồi lên từ trong chồng ---- */
+  .bc{
+    position:absolute;inset:0;
+    opacity:0;pointer-events:none;
+    transform:translateY(18px) scale(.94);
+    transform-origin:50% 90%;
+    transition:transform .46s cubic-bezier(.22,.9,.28,1),opacity .34s ease;
+    will-change:transform;
+  }
+  /* thẻ nằm ngay dưới thẻ đang xem — bị thẻ trên che kín, chỉ lộ ra khi rút */
+  .bc.is-next  {opacity:1;z-index:2}
+  .bc.is-active{opacity:1;pointer-events:auto;transform:none;z-index:3}
+  /* thẻ đang bị rút khỏi chồng */
+  .bc.is-out{
+    opacity:0;z-index:4;
+    transform:translateX(calc(var(--dir,1) * 128%)) rotate(calc(var(--dir,1) * 13deg)) scale(.9);
+  }
+  .bc-card{cursor:grab;user-select:none}
+  .stage.dragging .bc.is-active .bc-card{cursor:grabbing}
+  .bc-card input{cursor:auto;user-select:auto}
+
+  /* ---- điều hướng: 2 nút icon hai bên ---- */
+  .nav-arrow{
+    position:absolute;top:50%;z-index:6;
+    width:44px;height:44px;padding:0;border-radius:50%;cursor:pointer;
+    display:grid;place-items:center;
+    color:#e8ebf2;background:rgba(255,255,255,.10);
+    border:1px solid rgba(255,255,255,.20);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    transform:translateY(-50%);opacity:0;
+    transition:background .15s ease,color .15s ease,box-shadow .15s ease;
+  }
+  .nav-arrow svg{width:18px;height:18px;display:block}
+  .nav-arrow:hover{background:rgba(255,255,255,.2);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+  .nav-arrow:active{background:rgba(255,255,255,.28)}
+  .nav-prev{left:-60px}
+  .nav-next{right:-60px}
+  .overlay.on .nav-arrow{animation:arrowIn .45s ease var(--t-ui) both}
+  @keyframes arrowIn{
+    from{opacity:0;transform:translateY(-50%) scale(.8)}
+    to  {opacity:1;transform:translateY(-50%) scale(1)}
+  }
+  @media (max-width:660px){
+    .nav-prev{left:6px}
+    .nav-next{right:6px}
+    .nav-arrow{width:38px;height:38px;background:rgba(10,12,18,.55)}
+  }
+
+
+  .bc-card{
+    position:relative;height:100%;display:flex;flex-direction:column;
+    border-radius:18px;overflow:hidden;color:#e8ebf2;
+    background:#101318;border:1px solid rgba(255,255,255,.09);
+    box-shadow:0 30px 70px rgba(0,0,0,.6);
+    padding:18px 18px 16px;
+    touch-action:pan-y;
+  }
+  .bc-card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:#ff4d4f}
+  .bc-head{flex:none;display:flex;align-items:center;gap:11px;margin-top:5px}
+  .bc-ava{width:38px;height:38px;border-radius:50%;flex:none;background:#22304a;color:#cfe0ff;
+    display:grid;place-items:center;font-size:12.5px;font-weight:700}
+  .bc-name{font-size:14px;font-weight:700;line-height:1.2}
+  .bc-time{font-size:11.5px;color:#8b93a3;line-height:1.35}
+  .bc-dots{margin-left:auto;display:flex;gap:5px}
+  .bc-dots i{width:6px;height:6px;border-radius:50%;background:#3a3f4a}
+  .bc-dots i.on{background:var(--brand)}
+  .bc-title{flex:none;font-size:19px;font-weight:800;letter-spacing:-.4px;margin:14px 0 10px}
+  /* vùng duy nhất co giãn + cuộn khi nội dung dài */
+  .bc-body{
+    flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    background:#191c22;border-radius:12px;padding:12px 13px;
+    font-size:12.5px;line-height:1.62;color:#c3c9d4;
+    scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.22) transparent;
+  }
+  .bc-body::-webkit-scrollbar{width:6px}
+  .bc-body::-webkit-scrollbar-track{background:transparent}
+  .bc-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border-radius:3px}
+  .bc-body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.3)}
+  .bc-body p{margin:0 0 8px}
+  .bc-body ul{margin:0;padding-left:16px;color:#aeb6c4}
+  .bc-body li{margin-bottom:3px}
+  .bc-label{flex:none;font-size:11.5px;font-weight:700;margin:14px 0 6px}
+  .bc-input{
+    flex:none;width:100%;font:inherit;font-size:12.5px;color:#e8ebf2;
+    background:transparent;border:1px solid rgba(255,255,255,.14);
+    border-radius:999px;padding:9px 15px;outline:none;
+  }
+  .bc-input::placeholder{color:#6f7686}
+  .bc-input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(27,94,228,.25)}
+  .bc-ack{
+    flex:none;display:block;margin:14px auto 0;font:inherit;font-size:12.5px;font-weight:650;
+    padding:9px 22px;border-radius:999px;border:0;cursor:pointer;
+    background:#2a2f38;color:#9aa2b1;
+  }
+  .bc-ack.ready{background:var(--brand);color:#fff;box-shadow:0 8px 22px rgba(27,94,228,.35)}
+
+  @media (prefers-reduced-motion: reduce){
+    .overlay.on .scrim,.overlay.on.mode-rocket .flight,.overlay.on.mode-rocket .rocket,
+    .rocket .fire,.trail span,.streak .head,
+    .overlay.on.mode-streak .streak,.overlay.on.mode-streak .bloom,
+    .overlay.on.mode-speaker .announce-box,.overlay.on.mode-speaker .announce-text,
+    .overlay.on .cards,.overlay.on .s-2,.overlay.on .s-3,
+    .overlay.on .nav-arrow{animation-duration:.01ms;animation-delay:0ms}
+    .stage,.bc{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> Lumus</div>
+  <nav class="nav">
+    <a href="#" class="active">Tổng quan</a>
+    <a href="#">Đơn hàng</a>
+    <a href="#">Thanh toán</a>
+    <a href="#">Cài đặt</a>
+  </nav>
+  <div class="top-right">
+    <span class="muted">Department · Operations</span>
+    <div class="avatar">BN</div>
+  </div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Tổng quan vận hành</h1>
+      <p class="sub">Cập nhật lúc 09:42 · Dữ liệu 7 ngày gần nhất</p>
+    </div>
+    <div class="cta">
+      <button class="btn btn-ghost" id="replayBtn" type="button">↻ Phát lại</button>
+      <button class="btn btn-alt" id="speakerBtn" type="button">📢 Gửi bằng loa thông báo</button>
+      <button class="btn btn-alt" id="streakBtn" type="button">✦ Gửi bằng vệt sáng</button>
+      <button class="btn" id="launchBtn" type="button">🚀 Gửi bằng tên lửa</button>
+    </div>
+  </div>
+
+  <section class="grid">
+    <div class="card">
+      <h3>Giao dịch hôm nay</h3>
+      <div class="kpi">1.284</div>
+      <div class="muted">+12,4% so với hôm qua</div>
+      <div class="bar"><i style="width:72%"></i></div>
+    </div>
+    <div class="card">
+      <h3>Tỷ lệ checkout thành công</h3>
+      <div class="kpi">93,1%</div>
+      <div class="muted">Mục tiêu quý: 95%</div>
+      <div class="bar"><i style="width:93%"></i></div>
+    </div>
+    <div class="card">
+      <h3>Thời gian thanh toán TB</h3>
+      <div class="kpi">48s</div>
+      <div class="muted">−9s sau bản v2.4</div>
+      <div class="bar"><i style="width:41%"></i></div>
+    </div>
+
+    <div class="card wide">
+      <h3 style="margin-bottom:8px">Hoạt động gần đây</h3>
+      <div class="row"><div class="ico">💳</div><div><div class="t">Cổng thanh toán VNPay đồng bộ lại</div><div class="s">09:12 · Hệ thống</div></div><span class="tag">Thành công</span></div>
+      <div class="row"><div class="ico">🌐</div><div><div class="t">Bật multi-currency cho phòng Sales</div><div class="s">08:47 · Trọng béo</div></div><span class="tag">Đang chạy</span></div>
+      <div class="row"><div class="ico">🎟️</div><div><div class="t">Voucher tự động áp cho 128 đơn</div><div class="s">08:20 · Tự động hoá</div></div><span class="tag">Thành công</span></div>
+      <div class="row"><div class="ico">⚠️</div><div><div class="t">2 đơn thất bại do timeout</div><div class="s">07:58 · Cảnh báo</div></div><span class="tag">Cần xem</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Thông báo nội bộ</h3>
+      <p class="muted" style="line-height:1.6;margin:8px 0 0">
+        Nhấn <b>Gửi broadcast</b> để phát thông báo tới toàn bộ Department. Tên lửa sẽ bay qua và
+        thả các thẻ broadcast xuống trong 3 giây.
+      </p>
+      <div class="bar"><i style="width:100%"></i></div>
+      <div class="muted" style="margin-top:8px">3 thông báo đang chờ gửi</div>
+    </div>
+  </section>
+</main>
+
+<!-- ================= overlay ================= -->
+<div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-label="Broadcast từ Department">
+  <div class="scrim" aria-hidden="true"></div>
+  <button class="overlay-close" id="closeBtn" type="button">Đóng ✕</button>
+
+  <!-- hiệu ứng 2: vệt sáng trừu tượng, không dùng hình nhân vật nào -->
+  <div class="streak" aria-hidden="true">
+    <div class="streak-unit">
+      <span class="tail t-glow"></span>
+      <span class="tail t-mid"></span>
+      <span class="tail t-core"></span>
+      <span class="head"></span>
+    </div>
+  </div>
+  <div class="bloom" aria-hidden="true"></div>
+
+  <!-- hiệu ứng 3: icon loa hiện giữa màn hình, phồng ra kèm chữ rồi biến mất trước khi thẻ rơi -->
+  <div class="announce" aria-hidden="true">
+    <div class="announce-box">
+      <span class="announce-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor" stroke="none"/>
+          <path class="wave wave-1" d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path class="wave wave-2" d="M18.5 5.5a9 9 0 0 1 0 13"/>
+        </svg>
+      </span>
+      <span class="announce-text">Có thông báo quan trọng</span>
+    </div>
+  </div>
+
+  <div class="flight">
+    <div class="rocket">
+      <div class="trail" aria-hidden="true">
+        <span class="t-outer"></span>
+        <span class="t-mid"></span>
+        <span class="t-core"></span>
+      </div>
+      <!-- Rocket artwork: rocket-vector-cartoon-illustration-with-stars (SVG/Rocket.svg) -->
+      <svg viewBox="0 0 1419.87 623.23" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tên lửa">
+        <style>
+          .cls-1{fill:#d81f26}      /* Fire base  — đỏ */
+          .cls-11{fill:#f97316}     /* Fire mid   — cam */
+          .cls-14{fill:#ffd93d}     /* Fire core  — vàng */
+          .cls-2{opacity:.5}
+          .cls-2,.cls-3,.cls-4,.cls-5,.cls-6{fill:#1b1464}
+          .cls-7{fill:#99d3ff}
+          .cls-8{opacity:.7}
+          .cls-8,.cls-9,.cls-10{fill:#f2f2f2}
+          .cls-3{opacity:.3}
+          .cls-12{fill:#65adef}
+          .cls-13{fill:#e02222}
+          .cls-5{opacity:.2}
+          .cls-6{opacity:.4}
+          .cls-10{opacity:.8}
+        </style>
+        <g>
+          <path class="cls-12" d="M653.41,306.46l1.85,109.88c.12,7.2-6.37,12.71-13.46,11.42l-79-14.42c-24.71-4.51-42.81-25.84-43.23-50.96l-.91-53.64h0s-.91-53.65-.91-53.65c-.42-25.12,16.94-47.04,41.49-52.39l78.46-17.07c7.04-1.53,13.71,3.76,13.84,10.96l1.85,109.88"/>
+          <path class="cls-6" d="M641.81,427.77l-79.01-14.41c-24.71-4.53-42.81-25.84-43.22-50.97l-.92-53.64-.89-53.65c-.01-.97-.02-1.94,.04-2.9l.48,28c.42,25.13,18.51,46.44,43.22,50.97l79.01,14.41c6.72,1.21,12.91-3.7,13.38-10.31l1.38,81.07c.11,7.19-6.39,12.7-13.46,11.42Z"/>
+          <path class="cls-4" d="M518.16,390.75c-4.6-8.47-7.26-18.09-7.43-28.21l-1.81-107.3c-.5-29.23,19.88-54.96,48.45-61.18l78.47-17.08c5.95-1.3,12.1,.13,16.88,3.91,4.78,3.78,7.58,9.44,7.68,15.54l3.71,219.76c.1,6.09-2.5,11.85-7.15,15.78-4.65,3.94-10.75,5.58-16.74,4.48l-79-14.42c-18.8-3.43-34.38-15.32-43.06-31.3Zm9.36-81.98l.9,53.47c.35,20.83,15.48,38.67,35.98,42.4l79,14.42c1.04,.19,1.78-.27,2.12-.57,.35-.29,.93-.94,.91-2l-3.71-219.76c-.02-1.06-.62-1.69-.97-1.97-.36-.28-1.11-.72-2.14-.5l-78.47,17.08c-20.36,4.43-34.88,22.76-34.53,43.6l.91,53.82Z"/>
+          <path class="cls-13" d="M772.73,139.11s-101.99-222.55-286.28-85.84c-2.68,1.99-1.36,6.26,1.97,6.36,33.31,1.03,137.33,12.76,158.15,118.2l126.16-38.72Z"/>
+          <path class="cls-8" d="M772.73,139.12l-31.75,9.73c-14.81-28.7-94.88-168.05-229.91-112.06,168.74-100.46,261.66,102.33,261.66,102.33Z"/>
+          <path class="cls-4" d="M477.67,62.01c-.38-.69-.69-1.43-.93-2.2-1.58-5.03,.21-10.51,4.43-13.65,54.55-40.47,107.75-54.43,158.11-41.49,91.39,23.47,139.48,126.38,141.48,130.75l4.21,9.18-145.18,44.55-1.9-9.62c-19.63-99.37-119.58-110.14-149.75-111.07-4.44-.14-8.4-2.65-10.47-6.45Zm282.36,71.74c-13.67-25.03-57.04-94.51-125.22-111.97-41.27-10.57-85.26-.47-130.93,30.02,42.29,4.24,126.1,24.25,149.21,114.77l106.94-32.82Z"/>
+          <path class="cls-13" d="M778.45,478.37s-94.43,225.86-283.22,95.45c-2.74-1.89-1.57-6.21,1.76-6.42,33.26-2.15,136.82-17.39,154.07-123.46l127.4,34.44Z"/>
+          <path class="cls-5" d="M497.88,575.62c-.87-.59-1.77-1.2-2.65-1.81-2.74-1.87-1.58-6.19,1.75-6.41,33.25-2.15,136.82-17.38,154.07-123.46l86.66,23.42c-19.27,38.49-99.23,174.59-239.83,108.26Z"/>
+          <path class="cls-4" d="M486.37,576.83c-1.5-2.76-1.93-6.05-1.06-9.22,1.4-5.06,5.86-8.7,11.1-9.03,30.12-1.95,129.66-16.07,145.92-116.06l1.57-9.68,146.6,39.63-3.89,9.32c-1.85,4.43-46.45,108.91-136.99,135.45-49.9,14.63-103.53,2.47-159.42-36.14-1.63-1.13-2.93-2.6-3.84-4.27Zm171.59-121.87c-20.05,91.25-103.14,114.07-145.26,119.74,46.67,28.93,90.98,37.54,131.87,25.58,67.56-19.76,108.56-90.66,121.38-116.14l-107.99-29.19Z"/>
+
+          <g class="fire">
+            <path class="cls-1" d="M73.68,317.54c81.1,94.32,165.49,90.23,197.64,84.26,2.32-.43,3.34,2.81,1.19,3.8-21.18,9.73-50.62,13.63-65.19,15.04-2.15,.21-2.47,3.19-.42,3.9,121.73,41.97,184.94-100.89,190.02-112.94,.22-.52,.21-1.08-.03-1.6-5.49-11.87-73.48-152.52-193.72-106.46-2.02,.77-1.6,3.74,.55,3.88,14.61,.92,44.16,3.82,65.66,12.83,2.18,.91,1.27,4.19-1.06,3.83-32.34-4.89-116.81-6.12-194.69,90.88-.61,.76-.59,1.87,.04,2.6Z"/>
+            <path class="cls-11" d="M327.22,385.94c7.95-5.14,15.88-11.67,23.56-19.44,18.54-18.73,31.48-40.24,39.08-54.99l.31-.6-.33-.59c-8.1-14.5-21.78-35.57-40.92-53.64-7.94-7.49-16.08-13.76-24.21-18.63l-1.08-.64-.65,1.07c-1.72,2.83-3.86,5.38-6.37,7.57-7.16,6.26-16.69,9.04-26.13,7.6-24.03-3.63-86.7-5-149.59,60.58l-.87,.9,.9,.88c65.06,63.42,127.66,59.94,151.56,55.49,9.39-1.74,19.01,.71,26.37,6.73,2.57,2.11,4.8,4.58,6.61,7.35l.69,1.05,1.05-.68Z"/>
+            <path class="cls-14" d="M352.47,355.92c4.76-3.08,9.5-6.98,14.09-11.62,11.06-11.17,18.78-24,23.31-32.8l.31-.6-.33-.59c-4.83-8.64-12.98-21.21-24.41-32-4.75-4.48-9.62-8.23-14.47-11.14l-1.08-.64-.65,1.07c-.99,1.64-2.23,3.11-3.68,4.38-4.14,3.62-9.65,5.23-15.11,4.4-14.35-2.17-51.79-2.99-89.32,36.14l-.87,.9,.9,.88c38.82,37.85,76.22,35.76,90.5,33.11,5.43-1.01,10.99,.41,15.25,3.89,1.49,1.22,2.78,2.65,3.82,4.25l.69,1.05,1.06-.68Z"/>
+            <path class="cls-4" d="M351.95,394.53c32.48-32.81,49.96-71.99,53.13-79.51,1.18-2.8,1.13-5.98-.15-8.75-3.43-7.41-22.22-45.98-55.78-77.67-44.59-42.1-96.16-53.63-149.13-33.34-4.82,1.85-7.64,6.7-6.87,11.8,.78,5.07,4.9,8.85,10.03,9.17,1.79,.11,3.98,.27,6.49,.48-40.68,7.57-92.65,30.66-141.92,91.47l-65.96,3.78c-.99,.06-1.77,.86-1.79,1.85-.03,.99,.71,1.83,1.69,1.94l65.07,7.25c.08,.1,.13,.21,.21,.31h0c51.62,60.03,104.79,81.59,145.97,87.82-2.5,.3-4.69,.53-6.47,.7-5.12,.5-9.11,4.4-9.72,9.51-.6,5.12,2.38,9.87,7.26,11.55,53.63,18.49,104.78,5.23,147.92-38.35Zm-105.27,28.75c10.16-2.37,20.5-5.5,29.53-9.65,5.05-2.32,7.5-7.85,5.82-13.15-1.67-5.28-6.85-8.4-12.32-7.38-30.45,5.66-108.79,9.22-185.57-77.04,73.83-88.81,152.24-87.89,182.86-83.26,5.49,.83,10.56-2.44,12.06-7.78,.8-2.85,.43-5.73-.87-8.12-1.14-2.1-2.99-3.82-5.39-4.83-9.17-3.84-19.61-6.63-29.84-8.65,84.48-5.82,134.45,86.65,144.6,107.52-9.46,21.21-56.27,115.31-140.89,112.34Z"/>
+          </g>
+
+          <path class="cls-9" d="M902.23,508.03c-97.04,1.64-189.13-12.16-271.41-38.16-26.76-8.44-44.97-33.26-45.44-61.32l-3.41-201.82c-.47-28.07,16.89-53.48,43.35-62.82,81.36-28.76,172.93-45.66,269.97-47.3,94.22-1.59,183.81,11.39,264.28,35.95v.02c92.65,28.24,173.25,71.87,234.93,126.33,21.57,19.05,22.1,50.3,1.18,70.07-59.83,56.51-138.89,102.83-230.55,134.21-79.59,27.28-168.67,43.26-262.89,44.85Z"/>
+          <path class="cls-4" d="M585.55,443.13c-5.6-10.32-8.82-22.07-9.02-34.44l-3.4-201.82c-.54-32.06,19.25-60.72,49.25-71.31,85.15-30.1,176.92-46.18,272.77-47.8,93.02-1.57,182.86,10.65,267.01,36.33l6.04,1.85v.05c90.5,28.4,170.66,71.99,232.16,126.29,12.32,10.88,19.25,25.53,19.52,41.24,.26,15.72-6.17,30.59-18.11,41.88-60.98,57.6-141.81,104.67-233.77,136.15-83.16,28.5-172.52,43.75-265.61,45.32-95.85,1.62-188.11-11.36-274.23-38.57-18.64-5.88-33.66-18.71-42.6-35.17ZM1151.27,139.3c-80.73-23.96-166.76-35.35-255.83-33.85-93.94,1.58-183.83,17.33-267.17,46.79-22.82,8.05-37.87,29.89-37.46,54.34l3.41,201.82c.41,24.44,16.19,45.76,39.26,53.04,84.3,26.64,174.67,39.34,268.6,37.75h0c91.23-1.54,178.77-16.47,260.18-44.37,89.58-30.66,168.19-76.4,227.35-132.27,8.29-7.83,12.76-18.03,12.58-28.73-.18-10.69-4.99-20.74-13.54-28.28-60.98-53.84-141.08-96.9-231.65-124.5l-5.72-1.74Z"/>
+          <path class="cls-13" d="M1165.12,463.19c93.34-195.5-3.52-327.86-5.56-330.61,92.65,28.24,173.25,71.87,234.93,126.33,21.57,19.05,22.1,50.3,1.18,70.07-59.83,56.51-138.89,102.83-230.55,134.21Z"/>
+          <path class="cls-10" d="M1397.32,327.35c3.47-15.91-1.72-32.99-15.47-45.13-54.59-48.19-124.01-87.93-203.46-115.98-9.61-21.09-18.21-32.86-18.82-33.66,92.65,28.25,173.25,71.87,234.93,126.33,20.97,18.55,22.06,48.63,2.83,68.44Z"/>
+          <path class="cls-4" d="M1148.07,478.37l9.07-18.99c47.24-98.93,43.65-180.69,32.33-231.87-12.39-56-36.01-88.31-37.01-89.66l-15.97-21.54,25.65,7.82c92.97,28.34,175.34,72.66,238.2,128.16,12.32,10.88,19.25,25.53,19.52,41.24,.26,15.72-6.17,30.59-18.11,41.88-60.98,57.6-141.81,104.67-233.77,136.15l-19.91,6.81Zm31.39-330.09c23.35,43.85,64.64,152.97,2.28,299.57,81.49-30.43,153.03-73.51,207.86-125.3,8.29-7.83,12.76-18.03,12.58-28.73-.18-10.69-4.99-20.74-13.54-28.28-55.88-49.34-127.83-89.63-209.18-117.26Z"/>
+          <path class="cls-3" d="M1127.3,452.26c-78.16,25.93-162.49,38.73-250.69,38.09-90.82-.69-178.58-15.55-260.81-44.2-11.1-3.87-21.11-10.76-28.92-19.95l-.16-.2-.08-.25c-1.63-5.55-2.57-11.25-2.81-16.99l-8.08-199.28c-1.14-28.48,15.23-53.49,40.8-62.22,5.04-1.73,10.61-3.55,17.53-5.72l1.58-.48,.08,1.63,6.02,148.25c1.09,27.38,18.8,51.69,44.04,60.47,67.37,23.48,138.45,37.68,211.88,42.35,25.98,27.9,62.73,43.95,101.96,43.29,44.53-.74,83.79-22.86,108.12-56.42,30.07-5.94,59.42-13.63,87.92-23.09,58.95-19.52,112.25-45.96,158.45-78.52l.94-.65,.75,.86c.85,.77,1.54,1.41,2.16,2.08l.26,.26,.08,.36c3.2,15.74-1.76,31.86-13.29,43.09-56.26,54.72-131.55,98.73-217.73,127.25Z"/>
+          <circle class="cls-12" cx="997.34" cy="300.66" r="116.18" transform="translate(-4.93 16.87) rotate(-.97)"/>
+          <path class="cls-8" d="M1091.44,368.68c7.25-15.46,11.14-32.76,10.83-50.96-1.07-64.05-54.06-115.26-118.11-114.19-37.94,.65-71.39,19.49-92.11,48.1,18.21-39.01,57.47-66.36,103.34-67.14,64.05-1.07,117.04,50.14,118.11,114.19,.45,26.09-7.79,50.37-22.06,69.99Z"/>
+          <path class="cls-4" d="M887.33,360.1c-9.46-17.43-14.65-36.97-14.99-57.34-.56-33.34,11.92-64.94,35.16-88.97,23.24-24.03,54.39-37.58,87.74-38.14,33.34-.56,64.94,11.92,88.97,35.16,24.03,23.23,37.58,54.39,38.14,87.73,1.16,68.93-53.97,125.95-122.89,127.11-33.34,.56-64.94-11.92-88.97-35.16-9.35-9.04-17.12-19.29-23.15-30.4Zm204.47-110.46c-5.18-9.54-11.85-18.34-19.88-26.11-20.64-19.95-47.76-30.67-76.38-30.19s-55.37,12.11-75.32,32.75c-19.95,20.64-30.67,47.76-30.19,76.38h0c.48,28.62,12.11,55.37,32.75,75.32,20.64,19.95,47.76,30.68,76.38,30.19,59.18-1,106.51-49.95,105.51-109.13-.3-17.47-4.75-34.25-12.87-49.21Z"/>
+          <circle class="cls-7" cx="997.34" cy="300.66" r="72.37"/>
+          <path class="cls-2" d="M1055.03,344.35c1.29-5.56,1.91-11.36,1.81-17.31-.68-39.97-33.62-71.82-73.58-71.14-23.13,.4-43.53,11.59-56.48,28.68,7.19-31.76,35.34-55.7,69.33-56.27,39.97-.68,72.92,31.17,73.58,71.14,.28,16.84-5.21,32.44-14.67,44.9Z"/>
+          <path class="cls-4" d="M925.91,339.28c-6.03-11.11-9.54-23.77-9.77-37.25-.75-44.78,35.06-81.82,79.83-82.58,44.78-.75,81.83,35.06,82.57,79.83,.76,44.78-35.06,81.82-79.83,82.58h0c-31.29,.53-58.81-16.81-72.8-42.58Zm127.31-68.84c-10.94-20.16-32.47-33.72-56.95-33.31-35.02,.59-63.04,29.57-62.45,64.59,.59,35.02,29.57,63.04,64.59,62.45h0c35.02-.59,63.04-29.57,62.45-64.59-.18-10.54-2.93-20.45-7.64-29.14Z"/>
+          <path class="cls-13" d="M425.51,316.65c234.46,112.23,305.97,12.59,317.78-8.14,1.26-2.21,1.21-4.94-.12-7.11-12.51-20.31-87.34-117.48-317.88,2.59-5.16,2.69-5.03,10.15,.21,12.66Z"/>
+          <path class="cls-8" d="M710.31,343.06c3.89-4.81,6.48-8.92,8.04-11.67,1.25-2.2,1.2-4.94-.13-7.12-12.09-19.63-82.27-110.88-294.67-9.03-3.21-3.2-2.65-8.97,1.73-11.26,230.54-120.07,305.37-22.89,317.9-2.58,1.32,2.16,1.36,4.89,.11,7.1-3.77,6.62-13.65,21.3-32.99,34.56Z"/>
+          <path class="cls-4" d="M414.58,317.89c-1.2-2.21-1.88-4.72-1.92-7.36-.1-6.07,3.17-11.59,8.55-14.39,237.18-123.53,316.08-21.16,329.49,.62,3.04,4.89,3.13,11.1,.27,16.13-12.67,22.22-88.07,127.2-329.29,11.73h0c-3.09-1.48-5.55-3.85-7.11-6.73Zm320.47-12.8c-13.52-21.13-85.1-106.96-302.51,5.1,221.07,104.66,289.71,16.47,302.51-5.1Z"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <div class="deck">
+    <div class="stage" id="stage">
+      <button class="nav-arrow nav-prev" id="prevBtn" type="button" aria-label="Broadcast trước">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+      </button>
+      <button class="nav-arrow nav-next" id="nextBtn" type="button" aria-label="Broadcast tiếp theo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+
+      <div class="sheet s-3" aria-hidden="true"></div>
+      <div class="sheet s-2" aria-hidden="true"></div>
+
+      <div class="cards" id="cards">
+        <article class="bc" data-secs="10">
+          <div class="bc-card">
+            <div class="bc-head">
+              <div class="bc-ava">TB</div>
+              <div><div class="bc-name">Trọng béo</div><div class="bc-time">1h trước</div></div>
+              <div class="bc-dots"></div>
+            </div>
+            <h2 class="bc-title">Cập nhật checkout flow v2.5</h2>
+            <div class="bc-body">
+              <p>Từ tuần sau, checkout flow mới sẽ được áp dụng cho toàn bộ Department. Bản cập nhật lần này tập trung vào ba thay đổi chính giúp quá trình thanh toán nhanh và linh hoạt hơn cho các phòng ban đang sử dụng nhiều loại tiền tệ khác nhau.</p>
+              <ul>
+                <li>Thanh toán nhanh — rút gọn các bước xác nhận cho giao dịch quen thuộc</li>
+                <li>Hỗ trợ multi-currency — tự động quy đổi theo tỷ giá thời gian thực</li>
+                <li>Tích hợp voucher tự động — áp dụng ưu đãi phù hợp mà không cần nhập mã</li>
+              </ul>
+              <p>Về mặt vận hành, các đơn đang ở trạng thái chờ thanh toán sẽ được chuyển sang luồng mới mà không cần thao tác thủ công. Lịch sử giao dịch, hoá đơn và đối soát của những đơn cũ vẫn giữ nguyên định dạng hiện tại nên báo cáo cuối tháng không bị ảnh hưởng.</p>
+              <p>Đội kỹ thuật sẽ mở phiên hướng dẫn 30 phút vào chiều thứ 4 cho các phòng ban có nhu cầu. Tài liệu chi tiết kèm ảnh chụp từng bước đã được đính kèm trong kênh nội bộ của Department.</p>
+              <p>Nếu phòng ban đang dùng quy trình duyệt nhiều cấp, vui lòng rà soát lại danh sách người duyệt trước khi bản mới được bật, tránh trường hợp đơn bị treo ở bước xác nhận.</p>
+              <p style="margin:8px 0 0">Vui lòng cập nhật trước thứ 6 để tránh gián đoạn quy trình thanh toán của phòng ban.</p>
+            </div>
+            <div class="bc-label">Phản hồi (không bắt buộc)</div>
+            <input class="bc-input" type="text" placeholder="Nhập nội dung phản hồi">
+            <button class="bc-ack" type="button" disabled>Đánh dấu đã đọc (00:10)</button>
+          </div>
+        </article>
+
+        <article class="bc" data-secs="6">
+          <div class="bc-card">
+            <div class="bc-head">
+              <div class="bc-ava">OP</div>
+              <div><div class="bc-name">Vận hành</div><div class="bc-time">2h trước</div></div>
+              <div class="bc-dots"></div>
+            </div>
+            <h2 class="bc-title">Bảo trì cổng thanh toán</h2>
+            <div class="bc-body">
+              <p>Cổng thanh toán sẽ tạm ngưng để bảo trì trong khung giờ thấp điểm cuối tuần này. Các đơn tạo trong thời gian bảo trì vẫn được ghi nhận và tự động xử lý lại sau đó.</p>
+              <ul>
+                <li>Thời gian — 02:00 đến 04:00 sáng Chủ nhật</li>
+                <li>Ảnh hưởng — thẻ nội địa và ví điện tử tạm thời không khả dụng</li>
+                <li>Phương án — chuyển khoản thủ công vẫn hoạt động bình thường</li>
+              </ul>
+              <p style="margin:8px 0 0">Các phòng ban vui lòng không lên đơn số lượng lớn trong khung giờ này.</p>
+            </div>
+            <div class="bc-label">Phản hồi (không bắt buộc)</div>
+            <input class="bc-input" type="text" placeholder="Nhập nội dung phản hồi">
+            <button class="bc-ack" type="button" disabled>Đánh dấu đã đọc (00:06)</button>
+          </div>
+        </article>
+
+        <article class="bc" data-secs="4">
+          <div class="bc-card">
+            <div class="bc-head">
+              <div class="bc-ava">HR</div>
+              <div><div class="bc-name">Phòng Nhân sự</div><div class="bc-time">3h trước</div></div>
+              <div class="bc-dots"></div>
+            </div>
+            <h2 class="bc-title">Lịch nghỉ lễ quý IV</h2>
+            <div class="bc-body">
+              <p>Lịch nghỉ lễ quý IV đã được chốt và cập nhật trên hệ thống chấm công. Vui lòng sắp xếp kế hoạch bàn giao trước kỳ nghỉ.</p>
+              <ul>
+                <li>Nghỉ lễ — 3 ngày liên tiếp, đã tính vào lịch chấm công</li>
+                <li>Trực vận hành — mỗi phòng cử 1 đầu mối trực luân phiên</li>
+              </ul>
+            </div>
+            <div class="bc-label">Phản hồi (không bắt buộc)</div>
+            <input class="bc-input" type="text" placeholder="Nhập nội dung phản hồi">
+            <button class="bc-ack" type="button" disabled>Đánh dấu đã đọc (00:04)</button>
+          </div>
+        </article>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+(function () {
+  var overlay  = document.getElementById('overlay');
+  var launch   = document.getElementById('launchBtn');
+  var replay   = document.getElementById('replayBtn');
+  var closeBtn = document.getElementById('closeBtn');
+  var stage    = document.getElementById('stage');
+  var cards    = [].slice.call(document.querySelectorAll('#cards .bc'));   // toàn bộ thẻ gốc, danh tính cố định
+
+  var SWAP_MS = 460;    // khớp với transition của .bc
+  var alive   = [];     // thẻ chưa bị đánh dấu đã đọc, theo đúng thứ tự trong chồng
+  var idx     = 0;      // vị trí thẻ đang xem trong `alive`
+  var busy    = false;
+  var ticker  = null;
+  var introId = null;
+
+  /* ---- đếm ngược + trạng thái "đã từng xem" riêng cho từng broadcast gốc ---- */
+  var clocks = cards.map(function (card) {
+    return { left: parseInt(card.dataset.secs, 10) || 10, btn: card.querySelector('.bc-ack'), seen: false };
+  });
+
+  function label(sec) {
+    return 'Đánh dấu đã đọc (00:' + String(sec).padStart(2, '0') + ')';
+  }
+  function paint(card) {
+    var c = clocks[cards.indexOf(card)];
+    if (!c.seen) {                       // chưa từng được xem -> chưa hiện cooldown
+      c.btn.disabled = true;
+      c.btn.classList.remove('ready');
+      c.btn.textContent = 'Đánh dấu đã đọc';
+      return;
+    }
+    if (c.left > 0) {
+      c.btn.disabled = true;
+      c.btn.classList.remove('ready');
+      c.btn.textContent = label(c.left);
+    } else {
+      c.btn.disabled = false;
+      c.btn.classList.add('ready');
+      c.btn.textContent = 'Đánh dấu đã đọc';
+    }
+  }
+  // lần đầu một thẻ được kéo tới / hiện ra làm thẻ chính thì mới bắt đầu tính cooldown
+  function markSeen(card) {
+    var c = clocks[cards.indexOf(card)];
+    if (c.seen) return;
+    c.seen = true;
+    paint(card);
+  }
+  function startTicker() {
+    clearInterval(ticker);
+    ticker = setInterval(function () {
+      var card = alive[idx];
+      if (!card) return;
+      var c = clocks[cards.indexOf(card)];   // chỉ thẻ đang xem mới chạy đồng hồ
+      if (c.left > 0) { c.left -= 1; paint(card); }
+    }, 1000);
+  }
+
+  /* ---- chỉ báo số chấm ở góc thẻ: phản ánh số broadcast còn lại (tối đa 3) ---- */
+  function renderDots() {
+    var total = alive.length;
+    var count = total > 3 ? 3 : total;
+    if (total <= 1) count = 0;           // chỉ còn 1 thẻ -> không cần chỉ báo nữa
+    alive.forEach(function (card, i) {
+      var wrap = card.querySelector('.bc-dots');
+      wrap.innerHTML = '';
+      wrap.style.display = count === 0 ? 'none' : '';
+      for (var d = 0; d < count; d++) {
+        var dot = document.createElement('i');
+        if (d === Math.min(i, count - 1)) dot.className = 'on';
+        wrap.appendChild(dot);
+      }
+    });
+  }
+
+  function clearInline(el) { el.style.transition = ''; el.style.transform = ''; }
+
+  // đặt sẵn một thẻ nằm ngay dưới thẻ đang xem để lúc rút là lộ ra ngay
+  function armNext(dir) {
+    if (alive.length < 2) return null;
+    var target = alive[(idx + dir + alive.length) % alive.length];
+    alive.forEach(function (c, i) {
+      if (i === idx) return;
+      if (c === target) { c.classList.add('is-next'); }
+      else { c.classList.remove('is-next'); clearInline(c); }
+    });
+    return target;
+  }
+
+  // rút thẻ hiện tại ra khỏi chồng, thẻ bên dưới trồi lên thế chỗ (thẻ cũ vẫn còn trong `alive`, quay về đáy)
+  function pull(nxt, dir) {
+    if (busy || !nxt || nxt === alive[idx]) return;
+    busy = true;
+    var cur = alive[idx];
+
+    cur.style.setProperty('--dir', dir > 0 ? 1 : -1);
+    clearInline(cur);                    // bật lại transition, animate từ vị trí đang kéo
+    clearInline(nxt);
+    cur.classList.remove('is-active');
+    cur.classList.add('is-out');
+    nxt.classList.remove('is-next');
+    nxt.classList.add('is-active');
+
+    idx = alive.indexOf(nxt);
+    markSeen(nxt);
+    paint(nxt);
+
+    setTimeout(function () {
+      cur.classList.remove('is-out');
+      cur.style.transition = 'none';     // về đáy chồng, không cần animate
+      void cur.offsetWidth;
+      cur.style.transition = '';
+      armNext(1);
+      busy = false;
+    }, SWAP_MS);
+  }
+
+  function step(dir) {
+    if (busy) return;
+    var nxt = armNext(dir);
+    if (!nxt) return;
+    void nxt.offsetWidth;                // chốt vị trí xuất phát nằm dưới chồng
+    pull(nxt, dir);
+  }
+
+  // đánh dấu đã đọc: thẻ hiện tại biến mất hẳn khỏi chồng, không quay lại nữa
+  function ackCurrent() {
+    if (busy || !alive.length) return;
+    busy = true;
+    var cur = alive[idx];
+    var goneIdx = idx;
+    alive.splice(goneIdx, 1);
+
+    cur.classList.remove('is-active', 'is-next');
+    cur.style.setProperty('--dir', 1);
+    clearInline(cur);
+    cur.classList.add('is-out');
+
+    if (!alive.length) {
+      setTimeout(close, SWAP_MS);
+      return;
+    }
+
+    idx = Math.min(goneIdx, alive.length - 1);
+    var nxt = alive[idx];
+    clearInline(nxt);
+    nxt.classList.remove('is-next');
+    nxt.classList.add('is-active');
+    markSeen(nxt);
+    paint(nxt);
+    renderDots();
+
+    setTimeout(function () {
+      cur.remove();                      // đã đọc rồi thì bỏ hẳn khỏi DOM, không về đáy chồng nữa
+      armNext(1);
+      busy = false;
+    }, SWAP_MS);
+  }
+
+  /* ---- kéo thẻ bằng chuột / cảm ứng ---- */
+  var THRESH = 96;                       // px kéo tối thiểu để đổi thẻ
+  var drag   = null;
+
+  stage.addEventListener('pointerdown', function (e) {
+    if (busy || e.button > 0) return;
+    var cur = alive[idx];
+    if (!cur || !cur.contains(e.target)) return;
+    if (e.target.closest('input, button, textarea, a')) return;
+
+    drag = { x: e.clientX, y: e.clientY, dx: 0, dir: 0, cur: cur, nxt: null, locked: false, pid: e.pointerId };
+    cur.style.transition = 'none';
+    stage.classList.add('dragging');
+    try { cur.setPointerCapture(e.pointerId); } catch (err) { /* trình duyệt không cho bắt con trỏ */ }
+  });
+
+  stage.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    drag.dx = e.clientX - drag.x;
+    var dy = e.clientY - drag.y;
+
+    if (!drag.locked) {
+      if (Math.abs(drag.dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(drag.dx)) { release(false); return; }  // để nội dung cuộn dọc
+      drag.locked = true;
+    }
+
+    var dir = drag.dx < 0 ? 1 : -1;       // kéo sang trái = thẻ kế tiếp
+    if (dir !== drag.dir) {
+      drag.dir = dir;
+      drag.nxt = armNext(dir);
+      if (drag.nxt) drag.nxt.style.transition = 'none';
+    }
+    if (!drag.nxt) return;
+
+    var p = Math.min(1, Math.abs(drag.dx) / THRESH);
+    // thẻ đang rút: bám theo con trỏ, hơi nghiêng và nhấc lên khỏi chồng
+    drag.cur.style.transform =
+      'translateX(' + drag.dx + 'px) rotate(' + (drag.dx * 0.035) + 'deg) scale(' + (1 + 0.02 * p) + ')';
+    // thẻ bên dưới: trồi dần lên đúng vị trí thẻ trên
+    drag.nxt.style.transform =
+      'translateY(' + (18 * (1 - p)) + 'px) scale(' + (0.94 + 0.06 * p) + ')';
+  });
+
+  function release(commit) {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    stage.classList.remove('dragging');
+    try { d.cur.releasePointerCapture(d.pid); } catch (err) { /* con trỏ đã nhả */ }
+
+    if (commit && d.locked && d.nxt && Math.abs(d.dx) >= THRESH) {
+      pull(d.nxt, d.dir);
+    } else {
+      clearInline(d.cur);                 // bật transition -> tự bật về chỗ cũ
+      if (d.nxt) clearInline(d.nxt);
+    }
+  }
+
+  stage.addEventListener('pointerup',     function () { release(true); });
+  stage.addEventListener('pointercancel', function () { release(false); });
+
+  clocks.forEach(function (c) {
+    c.btn.addEventListener('click', ackCurrent);
+  });
+
+  /* ---- vòng đời overlay ---- */
+  // mỗi kiểu mở màn: class để CSS chọn nhịp, và mốc thẻ trên cùng đáp xuống xong
+  var MODES = {
+    rocket: { cls: 'mode-rocket', introMs: 2930 },
+    streak: { cls: 'mode-streak', introMs: 2050 },
+    speaker: { cls: 'mode-speaker', introMs: 3690 }
+  };
+  var lastMode = 'rocket';
+
+  function play(mode) {
+    var m = MODES[mode] || MODES[lastMode];
+    lastMode = MODES[mode] ? mode : lastMode;
+
+    clearTimeout(introId);
+    clearInterval(ticker);
+
+    // reset về đầy đủ thẻ, thẻ đầu tiên
+    drag = null;
+    busy = false;
+    stage.classList.remove('dragging');
+    alive = cards.slice();
+    cards.forEach(function (c, i) {
+      if (!c.isConnected) document.getElementById('cards').appendChild(c);   // trả lại thẻ đã bị gỡ ở lần chạy trước
+      c.classList.remove('is-active', 'is-next', 'is-out');
+      c.style.transition = 'none';
+      c.style.transform = '';
+      c.style.removeProperty('--dir');
+      clocks[i].left = parseInt(c.dataset.secs, 10) || 10;
+      clocks[i].seen = false;
+      paint(c);
+      if (c.querySelector('.bc-body')) c.querySelector('.bc-body').scrollTop = 0;
+    });
+    idx = 0;
+    alive[0].classList.add('is-active');
+    markSeen(alive[0]);
+    armNext(1);
+    void alive[0].offsetWidth;
+    cards.forEach(function (c) { c.style.transition = ''; });
+    renderDots();
+
+    overlay.classList.remove('on', 'mode-rocket', 'mode-streak', 'mode-speaker');
+    void overlay.offsetWidth;              // reflow để chạy lại animation
+    overlay.classList.add('on', m.cls);
+    document.body.style.overflow = 'hidden';
+
+    // đồng hồ chỉ chạy sau khi thẻ trên cùng đáp xuống
+    introId = setTimeout(startTicker, m.introMs);
+  }
+
+  function close() {
+    clearTimeout(introId);
+    clearInterval(ticker);
+    overlay.classList.remove('on');
+    document.body.style.overflow = '';
+    busy = false;
+  }
+
+  launch.addEventListener('click', function () { play('rocket'); });
+  document.getElementById('streakBtn').addEventListener('click', function () { play('streak'); });
+  document.getElementById('speakerBtn').addEventListener('click', function () { play('speaker'); });
+  replay.addEventListener('click', function () { play(lastMode); });   // phát lại đúng kiểu vừa xem
+  closeBtn.addEventListener('click', close);
+  document.getElementById('prevBtn').addEventListener('click', function () { step(-1); });
+  document.getElementById('nextBtn').addEventListener('click', function () { step(1); });
+  overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+  document.addEventListener('keydown', function (e) {
+    if (!overlay.classList.contains('on')) return;
+    if (e.key === 'Escape')     close();
+    if (e.key === 'ArrowRight') step(1);
+    if (e.key === 'ArrowLeft')  step(-1);
+  });
+})();
+</script>
+</body>
+</html>

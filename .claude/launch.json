@@ -12,6 +12,18 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "lumus-app", "run", "dev"],
       "port": 3100
+    },
+    {
+      "name": "lumi-ai-app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "lumi-ai-app", "run", "dev"],
+      "port": 5173
+    },
+    {
+      "name": "apps-sdk-ui-playground",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "apps-sdk-ui-playground", "run", "dev"],
+      "port": 5180
     }
   ]
 }

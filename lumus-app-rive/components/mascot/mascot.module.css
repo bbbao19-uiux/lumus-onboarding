@@ -1,0 +1,155 @@
+.root {
+  position: relative;
+  width: var(--mascot-size, 160px);
+  aspect-ratio: 1 / 1;
+  display: block;
+  border: 0;
+  padding: 0;
+  background: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  color: inherit;
+  line-height: 0;
+}
+
+.root[data-interactive='true'] {
+  cursor: pointer;
+}
+
+/* --- Rive stage ------------------------------------------------------------
+ * The character, its idle motion and its mood/expression looks all live in
+ * `public/mascot.riv` (see the artboard-mapping contract documented at the
+ * top of `Mascot.tsx`) — this file only lays out the elements around it.
+ * -------------------------------------------------------------------------- */
+
+.riveStage {
+  width: 100%;
+  height: 100%;
+}
+
+.riveStage canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.rivePlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 1.5px dashed var(--text-tertiary, rgba(127, 127, 127, 0.5));
+  color: var(--text-tertiary, rgba(127, 127, 127, 0.8));
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  padding: 8%;
+}
+
+/* --- Shatter: three fast taps in a row ------------------------------------
+ * A dozen small shards burst outward from the mark's centre, then gravity
+ * takes over and pulls them down into a pile. The landing pose is held
+ * byte-for-byte identical across two keyframe stops so the pile reads as
+ * genuinely motionless, not still drifting, for a clear beat before the
+ * pieces fly back in and fade — "broke, fell, sat still, then pieced itself
+ * back together" rather than a permanent break. Independent of the Rive
+ * artboard underneath — it overlays on top regardless of which pose is
+ * showing.
+ * ------------------------------------------------------------------------- */
+
+.shatterLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.shard {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  border-radius: 2px;
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+  opacity: 0;
+  animation: shard 1700ms var(--shard-delay, 0ms) both;
+}
+
+@keyframes shard {
+  0% {
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    opacity: 0;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  8% {
+    opacity: 1;
+  }
+  /* Explosion: a quick outward burst. */
+  26% {
+    transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0.72) rotate(var(--rot));
+    animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45);
+  }
+  /* Gravity: the burst gives way to a fall, landing lower than it flew out to. */
+  48% {
+    transform: translate(calc(-50% + var(--tx) * 0.9), calc(-50% + var(--ty) + var(--fall)))
+      scale(0.6) rotate(calc(var(--rot) * 1.15));
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  /* Hold: the exact same transform as the landing stop above, so nothing
+     interpolates in between — a still pile of debris, not a slow drift —
+     for a clear beat before the pieces decide to reassemble. */
+  70% {
+    transform: translate(calc(-50% + var(--tx) * 0.9), calc(-50% + var(--ty) + var(--fall)))
+      scale(0.6) rotate(calc(var(--rot) * 1.15));
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.32, 0.9, 0.4, 1);
+  }
+  90% {
+    transform: translate(-50%, -50%) scale(0.85) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.5) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+/* --- Speech bubble -------------------------------------------------------- */
+
+.bubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  max-width: min(70vw, 230px);
+  width: max-content;
+  padding: 8px 12px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  text-align: left;
+  color: var(--text-primary);
+  background-color: var(--glass-thick);
+  box-shadow: var(--glass-lift-sm), var(--glass-inner);
+  -webkit-backdrop-filter: blur(20px) saturate(var(--glass-sat));
+  backdrop-filter: blur(20px) saturate(var(--glass-sat));
+  pointer-events: none;
+  z-index: 4;
+  animation: bubbleIn 280ms cubic-bezier(0.32, 1.5, 0.6, 1);
+}
+
+.bubble[data-align='center'] {
+  right: 50%;
+  translate: 50% 0;
+  text-align: center;
+}
+
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+}

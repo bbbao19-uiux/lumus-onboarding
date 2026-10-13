@@ -1,16 +1,19 @@
 # Repository guide
 
-This repo holds two kinds of work. Read this before assuming a stack — the global `CLAUDE.md`
-workflow rules still apply, but the build commands there do not match every folder here.
+This repo holds several unrelated pieces of work. Read this before assuming a stack — the global
+`CLAUDE.md` workflow rules still apply, but the build commands there do not match every folder here.
 
 | Path | What it is | Stack |
 |---|---|---|
 | `lumus-app/` | Lumus AI-assistant demo app | Next.js 15 App Router, React 19, TypeScript strict, CSS Modules |
+| `lumi-ai-app/` | Lumi AI — a separate, unrelated "AI Department" collaboration SaaS demo, rebuilt from a Figma Make export | Vite 6 + React 18, TypeScript, Tailwind v4, MUI + Radix UI |
+| `apps-sdk-ui-playground/` | Local showcase for `@openai/apps-sdk-ui` (OpenAI's ChatGPT-app design system); unrelated to the other apps | Vite + React 19, TypeScript, Tailwind v4 |
 | `design-system/` | Colour tokens generated from Figma DTCG exports | Node scripts, plain CSS/JS |
 | `*.html` at the root | Standalone Figma-derived pages (403, 404, coming-soon, onboarding) | Static HTML, no build |
 
 Product requirements live in [docs/PRD.md](docs/PRD.md); user stories with acceptance criteria live
-in [docs/USER-STORIES.md](docs/USER-STORIES.md). Both describe `lumus-app/`.
+in [docs/USER-STORIES.md](docs/USER-STORIES.md). Both describe `lumus-app/` only — `lumi-ai-app/` is
+a different product and is not covered by those docs.
 
 ## lumus-app
 
@@ -69,6 +72,88 @@ The root HTML files are self-contained; open them directly or serve the repo wit
 `design-system/figma-tokens/*.tokens.json` and re-run `build-from-tokens.mjs`, never the CSS by hand.
 `lumus-app/styles/tokens.colors.css` is a copy of that generated file; re-copy it after regenerating.
 
+## lumi-ai-app
+
+Rebuilt from a Figma Make export (`C:\Users\Admin\Downloads\Lumi AI`) into this repo unchanged in
+product scope — a single-page "Department" collaboration app (chat with an AI, department file
+hub, workflow templates, pricing, notifications), all state as in-memory fixtures. Unrelated to the
+`lumus-app` mascot product; there is no shared code between the two.
+
+- Single `App.tsx` with view-state routing (`department` / `ai-chat` / `workflow` / `pricing`), no
+  router library in use despite `react-router` being a dependency.
+- UI kit is MUI + a local shadcn/Radix component set under `src/app/components/ui/`, styled with
+  Tailwind v4 (`@tailwindcss/vite`, no `tailwind.config` — v4 is CSS-first).
+- The export shipped with no `tsconfig.json` and with `react`/`react-dom` only as optional peer
+  dependencies (fine for the Figma Make sandbox, broken for a local install). Both were fixed here:
+  `tsconfig.json` / `tsconfig.node.json` were added, and `react`/`react-dom` moved into real
+  `dependencies`. Keep them that way — do not revert to peer-only.
+- `vite.config.ts` registers a `figma:asset/` resolver required by the Figma Make tooling; nothing
+  in the code currently imports through it (the one image asset is imported directly from
+  `src/imports/`). Leave the resolver in place even though it's unused.
+- The AI Chat "agent swarm" lives in `src/app/components/AgentSwarmView.tsx`: a dependency-driven
+  runner (`useSwarmRunner`) where agents sharing a `stage` run in parallel and a later stage depends
+  on the closest earlier one. Chatting with a finished agent re-runs it plus everything downstream.
+  See `lumi-ai-app/README.md` before touching it.
+- AI Chat has two modes picked next to the input: **Fast** (default, `FastTaskView.tsx` — Lumi alone
+  runs big steps of small sub-steps; the work log disappears once the answer shows) and **Thinking** (the agent swarm). Each mode has its own suggestions.
+- Sidebar "Super Agent" (`SuperAgentPage.tsx`): chat with Lumi to build a custom agent (2 chip questions,
+  then a scan-and-assemble animation), a list of preset agents, and a canned "Chat thử" per agent.
+- The user previews through a published Artifact (a static `vite build --base=./` snapshot), not only
+  the dev server. After any `lumi-ai-app` change they will look at, rebuild and republish that
+  Artifact — otherwise they see a stale build and report the feature as missing.
+- Framer Motion exit animations (`AnimatePresence mode="wait"`) only advance when the browser paints.
+  When the Browser pane is hidden, screenshots come back black and view switches look stuck; take a
+  screenshot to pump frames and read state through the DOM rather than concluding the app broke.
+
+### Commands
+
+Run these from the repo root.
+
+```bash
+npm --prefix lumi-ai-app run typecheck
+```
+
+```bash
+npm --prefix lumi-ai-app run build
+```
+
+```bash
+npm --prefix lumi-ai-app run dev
+```
+
+`dev` serves on port 5173. No test suite and no ESLint config — `typecheck` plus `build` is the gate.
+
+## apps-sdk-ui-playground
+
+Component, icon and colour-token showcase for `@openai/apps-sdk-ui` (v0.2.2), built on branch
+`feat/apps-sdk-ui-playground`. No shared code with `lumus-app` / `lumi-ai-app`; not covered by
+`docs/PRD.md` / `docs/USER-STORIES.md`. See `apps-sdk-ui-playground/README.md` before changing it.
+
+- The library needs `tailwindcss` 4 plus three lines in the global CSS (`@import "tailwindcss"`,
+  `@import "@openai/apps-sdk-ui/css"`, `@source` on the package). `AppsSDKUIProvider` requires
+  `linkComponent` (pass `"a"`).
+- Light/dark is `data-theme="light|dark"` on `<html>`; the library's CSS keys off that attribute.
+- Import components per path (`@openai/apps-sdk-ui/components/Button`); there is no root barrel.
+- The token page reads `--color-*` from the loaded stylesheets at runtime — do not hand-copy the list.
+
+### Commands
+
+Run these from the repo root.
+
+```bash
+npm --prefix apps-sdk-ui-playground run typecheck
+```
+
+```bash
+npm --prefix apps-sdk-ui-playground run build
+```
+
+```bash
+npm --prefix apps-sdk-ui-playground run dev
+```
+
+`dev` serves on port 5180. No test suite and no ESLint config — `typecheck` plus `build` is the gate.
+
 ## Conventions specific to this repo
 
 - TypeScript strict with `noUncheckedIndexedAccess` — index access is `T | undefined`, handle it.
@@ -84,5 +169,6 @@ The root HTML files are self-contained; open them directly or serve the repo wit
 ## Documentation sync
 
 After changing `lumus-app`, update `lumus-app/README.md`, `docs/PRD.md` and `docs/USER-STORIES.md` so
-route lists, component lists and described behaviour match the code. Keep `AGENTS.md` in sync with
-this file — this file is the source of truth.
+route lists, component lists and described behaviour match the code. After changing `lumi-ai-app`,
+update `lumi-ai-app/README.md` only — it has no entry in `docs/PRD.md` / `docs/USER-STORIES.md`.
+Keep `AGENTS.md` in sync with this file — this file is the source of truth.

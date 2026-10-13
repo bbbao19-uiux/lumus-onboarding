@@ -1,0 +1,288 @@
+/* Mobile shell: sticky glass header + hamburger nav drawer. */
+
+.shell {
+  --header-h: 56px;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.shell[data-fill='true'] {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* No header row — the single remaining child needs the whole grid to itself,
+   not the "auto" track it would otherwise fall into by default. */
+.shell[data-bare='true'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* --- Header ---------------------------------------------------------------- */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--header-h);
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  background-color: var(--glass-chrome);
+  -webkit-backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+  backdrop-filter: blur(var(--glass-blur-chrome)) saturate(var(--glass-sat));
+}
+
+/* Hairline instead of a border, so the chrome reads as a lens edge. */
+.header::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--glass-hairline);
+}
+
+/* Chat's empty state: the header floats over the page — no bar, no title. */
+.header[data-transparent='true'] {
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.header[data-transparent='true']::after {
+  display: none;
+}
+
+.headTitleWrap {
+  min-width: 0;
+}
+
+.headTitle {
+  font-size: 16px;
+  font-weight: 660;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headSub {
+  font-size: 11.5px;
+  color: var(--text-quaternary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headTrail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mascotSlot {
+  position: relative;
+  flex: none;
+}
+
+/* --- Content --------------------------------------------------------------- */
+
+.content {
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px calc(20px + env(safe-area-inset-bottom));
+}
+
+.shell[data-fill='true'] .content {
+  overflow: hidden;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom));
+}
+
+/* --- Header icon button ---------------------------------------------------- */
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-chip);
+  color: var(--text-secondary);
+  background-color: var(--glass-thin);
+  box-shadow: var(--glass-inner);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-sat));
+  backdrop-filter: blur(18px) saturate(var(--glass-sat));
+}
+
+/* --- Scrim ------------------------------------------------------------------ */
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(9 12 20 / 0.32);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: fade 200ms ease;
+  border: 0;
+  width: 100%;
+}
+
+/* --- Nav drawer -------------------------------------------------------------
+ * Slides in from the left; the sole navigation and settings surface — there is
+ * no separate tab bar. Chosen over a bottom sheet so it reads like a normal
+ * app's hamburger menu rather than a demo control panel.
+ * ------------------------------------------------------------------------- */
+
+.drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 61;
+  width: min(80vw, 308px);
+  padding: max(20px, env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 0 var(--r-sheet) var(--r-sheet) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  animation: slideIn 260ms cubic-bezier(0.32, 1.2, 0.6, 1);
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+.drawerBrand {
+  display: flex;
+  align-items: center;
+  padding: 2px 8px 16px;
+}
+
+.drawerBrandMark {
+  height: 20px;
+  width: auto;
+  color: var(--text-primary);
+  flex: none;
+}
+
+.drawerNav {
+  display: grid;
+  gap: 2px;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  font-size: 14.5px;
+  font-weight: 610;
+  color: var(--text-secondary);
+  text-align: left;
+  width: 100%;
+}
+
+.navItem[data-active='true'] {
+  color: var(--color-brand-600);
+  background-color: var(--color-brand-50);
+}
+
+:root[data-theme='dark'] .navItem[data-active='true'] {
+  color: var(--color-brand-300);
+  background-color: rgba(27 94 228 / 0.22);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .navItem[data-active='true'] {
+    color: var(--color-brand-300);
+    background-color: rgba(27 94 228 / 0.22);
+  }
+}
+
+.navIcon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.drawerDivider {
+  height: 1px;
+  background: var(--glass-hairline);
+  margin: 12px 4px;
+}
+
+.drawerSettings {
+  display: grid;
+}
+
+.drawerFoot {
+  margin-top: auto;
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+}
+
+.signOut {
+  color: var(--text-error-primary);
+}
+
+.sheetRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 8px;
+}
+
+.sheetLabel {
+  font-size: 14px;
+  font-weight: 570;
+}
+
+.sheetUser {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 8px 12px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-chip);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background-color: var(--bg-tertiary);
+}
+
+.userName {
+  font-size: 14.5px;
+  font-weight: 640;
+  line-height: 1.25;
+}
+
+.userMail {
+  font-size: 12px;
+  color: var(--text-quaternary);
+  line-height: 1.25;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
